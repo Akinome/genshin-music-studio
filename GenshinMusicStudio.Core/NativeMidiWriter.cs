@@ -18,20 +18,34 @@ public static class NativeMidiWriter
 
         var events = new List<(long Tick, int Order, byte[] Data)>();
         var ordered = notes.OrderBy(note => note.Start).ToList();
+        var onTicks = ordered.Select(note => Math.Max(0, (long)Math.Round(note.Start * TicksPerSecond))).ToArray();
+        var pitches = ordered.Select(note => (byte)Math.Clamp(note.Pitch, 0, 127)).ToArray();
+
+        // Only the next strike of the same pitch can overlap this note. Chords and
+        // sustained notes must keep their own length, so they are never clamped against
+        // an unrelated note that merely starts earlier.
+        var nextSamePitchTick = new long[ordered.Count];
+        var nextIndexByPitch = new Dictionary<byte, int>();
+        for (var index = ordered.Count - 1; index >= 0; index--)
+        {
+            nextSamePitchTick[index] = nextIndexByPitch.TryGetValue(pitches[index], out var next)
+                ? onTicks[next]
+                : long.MaxValue;
+            nextIndexByPitch[pitches[index]] = index;
+        }
+
         for (var index = 0; index < ordered.Count; index++)
         {
             var note = ordered[index];
-            var onTick = Math.Max(0, (long)Math.Round(note.Start * TicksPerSecond));
+            var onTick = onTicks[index];
             var end = Math.Max(note.End, note.Start + 0.08);
-            var offTick = Math.Max(onTick + 1, (long)Math.Round(end * TicksPerSecond));
-            if (index + 1 < ordered.Count)
-            {
-                var nextTick = Math.Max(onTick + 1, (long)Math.Round(ordered[index + 1].Start * TicksPerSecond));
-                offTick = Math.Min(offTick, nextTick - 1);
-            }
+            var offTick = (long)Math.Round(end * TicksPerSecond);
+            if (nextSamePitchTick[index] != long.MaxValue)
+                offTick = Math.Min(offTick, nextSamePitchTick[index] - 1);
+            offTick = Math.Max(onTick + 1, offTick);
 
             var velocity = (byte)Math.Clamp((int)Math.Round(note.Amplitude * 127), 1, 127);
-            var pitch = (byte)Math.Clamp(note.Pitch, 0, 127);
+            var pitch = pitches[index];
             events.Add((onTick, 2, new byte[] { 0x90, pitch, velocity }));
             events.Add((offTick, 1, new byte[] { 0x80, pitch, 0x40 }));
         }

@@ -78,6 +78,83 @@ public sealed class NativeMidiWriterTests
     }
 
     [Fact]
+    public void WriteNotes_KeepsChordNotesAtTheirOwnLength()
+    {
+        var path = NewTempPath();
+        try
+        {
+            var notes = new[]
+            {
+                new NativeNote(1.0, 1.15, 60, 0.8),
+                new NativeNote(1.0, 1.15, 64, 0.8),
+                new NativeNote(1.0, 1.15, 67, 0.8),
+            };
+
+            NativeMidiWriter.WriteNotes(path, notes, 2);
+            var (parsed, _) = MidiFileParser.ParseNotes(path);
+
+            Assert.Equal(3, parsed.Count);
+            Assert.All(parsed, note =>
+            {
+                Assert.Equal(1.0, note.Start, 2);
+                Assert.Equal(0.15, note.End - note.Start, 2);
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void WriteNotes_DoesNotTruncateAtNotesOfAnotherPitch()
+    {
+        var path = NewTempPath();
+        try
+        {
+            var notes = new[]
+            {
+                new NativeNote(1.0, 2.0, 60, 0.8),
+                new NativeNote(1.2, 1.3, 64, 0.8),
+            };
+
+            NativeMidiWriter.WriteNotes(path, notes, 3);
+            var (parsed, _) = MidiFileParser.ParseNotes(path);
+
+            var sustained = Assert.Single(parsed, note => note.Pitch == 60);
+            Assert.Equal(1.0, sustained.End - sustained.Start, 2);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void WriteNotes_TruncatesOverlappingNotesOfTheSamePitch()
+    {
+        var path = NewTempPath();
+        try
+        {
+            var notes = new[]
+            {
+                new NativeNote(1.0, 2.0, 60, 0.8),
+                new NativeNote(1.5, 1.6, 60, 0.8),
+            };
+
+            NativeMidiWriter.WriteNotes(path, notes, 3);
+            var (parsed, _) = MidiFileParser.ParseNotes(path);
+
+            Assert.Equal(2, parsed.Count);
+            Assert.True(parsed[0].End <= parsed[1].Start + 0.01);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void WriteNotes_RejectsInvalidArguments()
     {
         Assert.Throws<ArgumentException>(() => NativeMidiWriter.WriteNotes("", Array.Empty<NativeNote>(), 0));

@@ -7,6 +7,7 @@ public static class NativeStudioService
         var action = request.Action;
         if (action == "status") return true;
         if (action is "download_audio" or "download_video") return true;
+        if (action is "visual_pipeline" or "visual_local") return true;
         if (!string.IsNullOrWhiteSpace(request.Model) && request.Model != "basic_pitch_onnx") return false;
         if (action is "full_pipeline" or "transcribe_url") return true;
         var path = request.Path ?? string.Empty;
@@ -29,6 +30,8 @@ public static class NativeStudioService
                 "transcribe_url" => await TranscribeUrlAsync(request, emit, cancellationToken),
                 "local_full" => await LocalFullAsync(request, emit, cancellationToken),
                 "transcribe" => await TranscribeOnlyAsync(request, emit, cancellationToken),
+                "visual_pipeline" => await VisualPipelineAsync(request, emit, cancellationToken),
+                "visual_local" => await VisualLocalAsync(request, emit, cancellationToken),
                 _ => throw new InvalidOperationException("原生服务不支持操作：" + request.Action),
             };
         }
@@ -137,6 +140,105 @@ public static class NativeStudioService
         await TranscribeAndConvertAsync(input, Path.Combine(outDir, "中间文件"), outDir, request.MinGapMs, emit, cancellationToken);
         emit?.Invoke(new StudioEvent { Type = "done", Output = outDir });
         return null;
+    }
+
+    private static async Task<Dictionary<string, string?>?> VisualPipelineAsync(BackendRequest request,
+        Action<StudioEvent>? emit, CancellationToken cancellationToken)
+    {
+        var urls = request.Urls ?? new List<string>();
+        var work = request.WorkDir ?? Path.Combine(StudioBackendClient.RepoRoot, "工作区");
+        var output = request.OutDir ?? Path.Combine(StudioBackendClient.RepoRoot, "AI扒谱输出");
+        var nameHint = urls.Count == 1 ? SafeBaseName(request.FileNameHint) : null;
+        Directory.CreateDirectory(output);
+        for (var i = 0; i < urls.Count; i++)
+        {
+            emit?.Invoke(new StudioEvent { Type = "status", Text = $"视觉扒谱 {i + 1}/{urls.Count}" });
+            var videos = await NativeAudioTools.DownloadMediaAsync(urls[i], Path.Combine(work, "downloads"), true,
+                request.CookiesFile, request.Browser, request.AllowPlaylist,
+                text => emit?.Invoke(new StudioEvent { Type = "log", Text = text }), cancellationToken);
+            foreach (var videoPath in videos)
+            {
+                await VisualTranscribeFileAsync(videoPath, work, output, emit, cancellationToken, nameHint);
+            }
+            emit?.Invoke(new StudioEvent { Type = "progress", Value = (i + 1) * 100.0 / Math.Max(1, urls.Count) });
+        }
+        emit?.Invoke(new StudioEvent { Type = "done", Output = output });
+        return null;
+    }
+
+    private static async Task<Dictionary<string, string?>?> VisualLocalAsync(BackendRequest request,
+        Action<StudioEvent>? emit, CancellationToken cancellationToken)
+    {
+        var input = request.Path ?? throw new InvalidOperationException("缺少输入文件");
+        var outDir = request.OutDir ?? Path.Combine(StudioBackendClient.RepoRoot, "本地处理输出");
+        var work = request.WorkDir ?? Path.Combine(outDir, "中间文件");
+        Directory.CreateDirectory(outDir);
+        await VisualTranscribeFileAsync(input, work, outDir, emit, cancellationToken);
+        emit?.Invoke(new StudioEvent { Type = "done", Output = outDir });
+        return null;
+    }
+
+    private static async Task VisualTranscribeFileAsync(string videoPath, string workDir, string outDir,
+        Action<StudioEvent>? emit, CancellationToken cancellationToken, string? fileNameHint = null)
+    {
+        Directory.CreateDirectory(workDir);
+        Directory.CreateDirectory(outDir);
+        string? audioPath = null;
+        try
+        {
+            emit?.Invoke(new StudioEvent { Type = "log", Text = "提取音频用于时间校准…" });
+            audioPath = await ExtractAudioAsync(videoPath, workDir, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            emit?.Invoke(new StudioEvent { Type = "log", Text = "音频提取失败（跳过校准）：" + ex.Message });
+        }
+
+        var result = await VisualTranscriptionService.TranscribeAsync(videoPath, audioPath,
+            text => emit?.Invoke(new StudioEvent { Type = "log", Text = text }), cancellationToken);
+        var baseName = fileNameHint ?? Path.GetFileNameWithoutExtension(videoPath);
+        var midiPath = Path.Combine(outDir, baseName + "_visual.mid");
+        NativeMidiWriter.WriteNotes(midiPath, result.Notes, result.Duration);
+        emit?.Invoke(new StudioEvent
+        {
+            Type = "log",
+            Text = $"视觉扒谱完成：{result.Notes.Count} 个音符 -> {midiPath}",
+        });
+        emit?.Invoke(new StudioEvent { Type = "status", Text = "已生成：" + Path.GetFileName(midiPath), Midi = midiPath });
+    }
+
+    private static async Task<string> ExtractAudioAsync(string videoPath, string workDir, CancellationToken cancellationToken)
+    {
+        var ffmpeg = NativeAudioTools.FindTool("ffmpeg")
+            ?? throw new FileNotFoundException("未找到 ffmpeg，请先安装 ffmpeg。");
+        var audioPath = Path.Combine(workDir, Path.GetFileNameWithoutExtension(videoPath) + "_visual_audio.wav");
+        var startInfo = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            Arguments = $"-v error -y -i \"{videoPath}\" -vn -ac 1 -ar 22050 \"{audioPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        using var process = System.Diagnostics.Process.Start(startInfo)
+            ?? throw new InvalidOperationException("无法启动 ffmpeg。");
+        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+            var error = await errorTask;
+            if (process.ExitCode != 0) throw new InvalidOperationException("ffmpeg 提取音频失败：" + error);
+        }
+        catch (OperationCanceledException)
+        {
+            NativeAudioTools.KillTree(process);
+            throw;
+        }
+        return audioPath;
     }
 
     private static async Task<Dictionary<string, string?>?> TranscribeOnlyAsync(BackendRequest request,

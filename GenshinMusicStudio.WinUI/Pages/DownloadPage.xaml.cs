@@ -35,6 +35,7 @@ public sealed partial class DownloadPage : Page
             DownloadVideoButton.IsEnabled = !running;
             TranscribeOnlyButton.IsEnabled = !running;
             FullPipelineButton.IsEnabled = !running;
+            VisualPipelineButton.IsEnabled = !running;
         });
     }
 
@@ -63,6 +64,7 @@ public sealed partial class DownloadPage : Page
     private async void DownloadVideo_Click(object sender, RoutedEventArgs e) => await RunAsync("download_video");
     private async void TranscribeOnly_Click(object sender, RoutedEventArgs e) => await RunAsync("transcribe_url");
     private async void FullPipeline_Click(object sender, RoutedEventArgs e) => await RunAsync("full_pipeline");
+    private async void VisualPipeline_Click(object sender, RoutedEventArgs e) => await RunAsync("visual_pipeline");
 
     private async void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateModelStatusHint();
 
@@ -162,6 +164,13 @@ public sealed partial class DownloadPage : Page
         if (SelectedSearchResult is not { } video) return;
         UrlBox.Text = video.Url;
         await RunAsync("full_pipeline", video.SuggestedName);
+    }
+
+    private async void VisualTranscribeSearchResult_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedSearchResult is not { } video) return;
+        UrlBox.Text = video.Url;
+        await RunAsync("visual_pipeline", video.SuggestedName);
     }
 
     private async Task RefreshModelStatusAsync()

@@ -46,6 +46,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="220" />
@@ -57,8 +58,10 @@
                     <Button x:Name="FullButton" Content="提取音频 + AI扒谱 + 转换" Style="{StaticResource AccentButtonStyle}" Click="Full_Click" />
                     <Button x:Name="TranscribeButton" Grid.Column="1" Content="仅 AI 扒谱" Click="Transcribe_Click" />
                     <Button x:Name="MidiButton" Grid.Column="2" Content="仅 MIDI 转换" Click="Midi_Click" />
-                    <TextBlock Grid.Column="4" Text="AI 模型" VerticalAlignment="Center" Margin="8,0,0,0" />
-                    <ComboBox x:Name="ModelBox" Grid.Column="5" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTipService.ToolTip="选择 AI 扒谱模型" SelectionChanged="ModelBox_SelectionChanged">
+                    <Button x:Name="VisualButton" Grid.Column="3" Content="视觉扒谱（视频按键）" Click="Visual_Click"
+                            ToolTipService.ToolTip="识别视频画面中的 14 / 21 键高亮，直接还原演奏按键并自动校准音画时间差（适合全屏原琴演奏视频，1080p 最佳）" />
+                    <TextBlock Grid.Column="5" Text="AI 模型" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    <ComboBox x:Name="ModelBox" Grid.Column="6" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTipService.ToolTip="选择 AI 扒谱模型" SelectionChanged="ModelBox_SelectionChanged">
                         <ComboBoxItem Content="Basic Pitch ONNX（原生复音）" Tag="basic_pitch_onnx" />
                         <ComboBoxItem Content="Piano Transcription（钢琴专用）" Tag="piano_transcription" />
                         <ComboBoxItem Content="Demucs 伴奏 + Piano" Tag="demucs_accompaniment_piano" />
@@ -66,7 +69,7 @@
                         <ComboBoxItem Content="CREPE 单音旋律" Tag="crepe" />
                         <ComboBoxItem Content="librosa pyin（主旋律）" Tag="librosa_pyin" />
                     </ComboBox>
-                    <StackPanel Grid.Row="1" Grid.ColumnSpan="6" Orientation="Horizontal" Spacing="8">
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="模型状态" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <TextBlock x:Name="ModelStatusText" Text="检测中..." VerticalAlignment="Center" />
                     </StackPanel>

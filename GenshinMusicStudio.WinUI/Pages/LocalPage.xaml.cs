@@ -31,6 +31,7 @@ public sealed partial class LocalPage : Page
             FullButton.IsEnabled = !running;
             TranscribeButton.IsEnabled = !running;
             MidiButton.IsEnabled = !running;
+            VisualButton.IsEnabled = !running;
         });
     }
 
@@ -61,6 +62,18 @@ public sealed partial class LocalPage : Page
     private async void Full_Click(object sender, RoutedEventArgs e) => await RunAsync("local_full");
     private async void Transcribe_Click(object sender, RoutedEventArgs e) => await RunAsync("transcribe");
     private async void Midi_Click(object sender, RoutedEventArgs e) => await RunAsync("convert_midi");
+
+    private async void Visual_Click(object sender, RoutedEventArgs e)
+    {
+        var path = InputBox.Text.Trim();
+        var extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (extension is not (".mp4" or ".mkv" or ".webm" or ".mov" or ".avi" or ".flv"))
+        {
+            await ShowMessageAsync("需要视频文件", "视觉扒谱需要原琴演奏视频（mp4 / mkv / webm 等），请选择视频文件。");
+            return;
+        }
+        await RunAsync("visual_local");
+    }
 
     private async void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateModelStatusHint();
 

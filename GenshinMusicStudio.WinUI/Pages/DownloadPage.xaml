@@ -54,6 +54,8 @@
                     <StackPanel x:Name="SearchActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                         <Button Content="填入链接" Click="UseSearchResult_Click" />
                         <Button Content="扒谱选中视频" Style="{StaticResource AccentButtonStyle}" Click="TranscribeSearchResult_Click" />
+                        <Button Content="视觉扒谱选中视频" Click="VisualTranscribeSearchResult_Click"
+                                ToolTipService.ToolTip="识别视频画面中的按键高亮，直接还原演奏按键（适合原琴演奏视频）" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -138,6 +140,8 @@
                     <Button x:Name="DownloadVideoButton" Grid.Column="1" Content="下载视频" Click="DownloadVideo_Click" />
                     <Button x:Name="TranscribeOnlyButton" Grid.Column="2" Content="仅 AI 扒谱（不转换）" Click="TranscribeOnly_Click" />
                     <Button x:Name="FullPipelineButton" Grid.Column="3" Content="下载 + AI扒谱 + 转换" Style="{StaticResource AccentButtonStyle}" Click="FullPipeline_Click" />
+                    <Button x:Name="VisualPipelineButton" Grid.Column="4" Content="视觉扒谱（按键识别）" Click="VisualPipeline_Click"
+                            ToolTipService.ToolTip="下载视频后识别画面中的 14 / 21 键高亮，直接还原演奏按键并自动校准音画时间差（适合全屏原琴演奏视频，1080p 最佳）" />
                     <TextBlock Grid.Column="5" Text="AI 模型" VerticalAlignment="Center" Margin="8,0,0,0" />
                     <ComboBox x:Name="ModelBox" Grid.Column="6" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTipService.ToolTip="选择 AI 扒谱模型" SelectionChanged="ModelBox_SelectionChanged">
                         <ComboBoxItem Content="Basic Pitch ONNX（原生复音）" Tag="basic_pitch_onnx" />

@@ -84,12 +84,18 @@ def detect_presses(times, patches):
     lum = patches.mean(axis=4)
     means = lum.mean(axis=(2, 3))
     stds = lum.std(axis=(2, 3))
+    yy, xx = np.ogrid[-PATCH_HALF:PATCH_HALF, -PATCH_HALF:PATCH_HALF]
+    hold_mask = xx * xx + yy * yy <= round(PATCH_HALF * 1.55) ** 2
+    hold = np.median(patches[:, :, :, :, 0][:, :, hold_mask], axis=2)
+    frame_duration = float(np.median(np.diff(times))) if len(times) > 1 else 1.0 / 30.0
     events = []
     for idx in range(21):
         mean_series = means[:, idx]
         std_series = stds[:, idx]
+        hold_series = hold[:, idx]
         mean_base = np.median(mean_series)
         std_base = np.median(std_series)
+        hold_base = np.median(hold_series)
         visible = mean_series > 0.7 * mean_base
         signal = np.where(visible, (std_base - std_series) / max(std_base, 1.0), 0.0)
         active = signal > 0.5
@@ -105,17 +111,18 @@ def detect_presses(times, patches):
                 prev = i
             runs.append((start, prev))
         for a, b in runs:
+            release = b + 1
+            while release < len(times) and visible[release] and hold_series[release] <= hold_base * 0.82:
+                release += 1
+            end = float(times[release]) if release < len(times) else float(times[b]) + frame_duration
             events.append({
                 "key": key_label(idx),
                 "pitch": key_pitch(idx),
                 "start": float(times[a]),
-                "end": float(times[b]),
+                "end": end,
                 "strength": float(signal[a:b + 1].max()),
             })
     events.sort(key=lambda ev: ev["start"])
-    for ev in events:
-        if ev["end"] - ev["start"] < 0.10:
-            ev["end"] = ev["start"] + 0.15
     return events
 
 

@@ -1,4 +1,6 @@
 using OpenCvSharp;
+using System.Diagnostics;
+using System.Text;
 
 namespace GenshinMusicStudio_WinUI.Services;
 
@@ -85,74 +87,58 @@ public static class VisualTranscriptionService
     private static Result TranscribeFrames(string videoPath, string? audioPath, Action<string>? log,
         CancellationToken cancellationToken)
     {
-        using var capture = new VideoCapture(videoPath);
-        if (!capture.IsOpened())
-            throw new InvalidOperationException("无法打开视频文件（格式不受支持或文件已损坏）：" + videoPath);
-        var fps = capture.Fps;
-        if (fps <= 1 || fps > 240) fps = 30;
-        var width = capture.FrameWidth;
-        var height = capture.FrameHeight;
+        double fps;
+        int width;
+        int height;
+        using (var probe = new VideoCapture(videoPath))
+        {
+            if (!probe.IsOpened())
+                throw new InvalidOperationException("无法打开视频文件（格式不受支持或文件已损坏）：" + videoPath);
+            fps = probe.Fps;
+            if (fps <= 1 || fps > 240) fps = 30;
+            width = probe.FrameWidth;
+            height = probe.FrameHeight;
+        }
         if (width < 320 || height < 180) throw new InvalidOperationException("视频分辨率过低，无法识别按键。");
 
-        var grid = MeasureKeyGrid(videoPath, width, height) ?? DefaultKeyGrid(width, height);
+        var grid = MeasureKeyGrid(videoPath, width, height, log, cancellationToken) ??
+                   DefaultKeyGrid(width, height);
         var rowYs = Enumerable.Range(0, grid.Xs.Length / 7).Select(row => grid.Ys[row * 7]);
         log?.Invoke($"视觉扒谱：{width}x{height} @ {fps:F1}fps，" +
                     $"{grid.Xs.Length / 7} 排 {grid.Xs.Length} 键，键位{(grid.Measured ? "自动识别" : "默认模板")}" +
-                    $"（行 {string.Join("/", rowYs)}，采样半径 {grid.PatchHalfX}），逐帧检测高亮…");
+                    $"（行 {string.Join("/", rowYs)}，采样半径 {grid.PatchHalfX}），键位只定位一次，开始逐帧检测…");
 
-        var times = new List<double>();
-        var means = new List<double[]>();
-        var deviations = new List<double[]>();
-        using var frame = new Mat();
-        using var grayFrame = new Mat();
-        var frameIndex = 0;
-        byte[]? grayPixels = null;
-        while (true)
+        var crop = CreateKeyCrop(width, height, grid);
+        FrameStatistics? fastStatistics = null;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!capture.Read(frame) || frame.Empty()) break;
-            Cv2.CvtColor(frame, grayFrame, ColorConversionCodes.BGR2GRAY);
-            var totalBytes = (int)grayFrame.Total();
-            if (grayPixels is null || grayPixels.Length != totalBytes) grayPixels = new byte[totalBytes];
-            System.Runtime.InteropServices.Marshal.Copy(grayFrame.Data, grayPixels, 0, totalBytes);
-            var frameMeans = new double[grid.Xs.Length];
-            var frameDeviations = new double[grid.Xs.Length];
-            for (var key = 0; key < grid.Xs.Length; key++)
-            {
-                var x0 = Math.Clamp(grid.Xs[key] - grid.PatchHalfX, 0, width - 1);
-                var y0 = Math.Clamp(grid.Ys[key] - grid.PatchHalfY, 0, height - 1);
-                var x1 = Math.Clamp(grid.Xs[key] + grid.PatchHalfX, x0 + 1, width);
-                var y1 = Math.Clamp(grid.Ys[key] + grid.PatchHalfY, y0 + 1, height);
-                var sum = 0.0;
-                var sumSquares = 0.0;
-                for (var y = y0; y < y1; y++)
-                {
-                    var rowOffset = y * width;
-                    for (var x = x0; x < x1; x++)
-                    {
-                        var luminance = (double)grayPixels[rowOffset + x];
-                        sum += luminance;
-                        sumSquares += luminance * luminance;
-                    }
-                }
-                var sampled = (x1 - x0) * (y1 - y0);
-                var mean = sum / sampled;
-                var variance = Math.Max(0, sumSquares / sampled - mean * mean);
-                frameMeans[key] = mean;
-                frameDeviations[key] = Math.Sqrt(variance);
-            }
-            times.Add(frameIndex / fps);
-            means.Add(frameMeans);
-            deviations.Add(frameDeviations);
-            frameIndex++;
-            if (frameIndex % 300 == 0)
-            {
-                log?.Invoke($"已分析 {frameIndex / fps:F0} 秒…");
-            }
+            fastStatistics = ReadFrameStatisticsWithFfmpeg(videoPath, crop, fps, grid, log,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke("FFmpeg 高速解码失败，回退到 OpenCV（速度较慢）：" + ex.Message);
         }
 
+        var statistics = fastStatistics;
+        if (statistics is null)
+        {
+            if (NativeAudioTools.FindTool("ffmpeg") is null)
+                log?.Invoke("未找到 FFmpeg，回退到 OpenCV 解码（速度较慢）…");
+            statistics = ReadFrameStatisticsWithOpenCv(videoPath, width, height, fps, grid, log,
+                cancellationToken);
+        }
+
+        var times = statistics.Times;
+        var means = statistics.Means;
+        var deviations = statistics.Deviations;
         var duration = times.Count == 0 ? 0 : times[^1];
-        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations, grid.Pitches);
+        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations, grid.Pitches,
+            statistics.HoldBrightness);
         log?.Invoke($"按键识别完成：{notes.Count} 个音符。");
         if (notes.Count == 0)
         {
@@ -188,6 +174,264 @@ public static class VisualTranscriptionService
         return new Result(notes, duration, appliedShift, alignmentScore);
     }
 
+    private sealed record FrameStatistics(List<double> Times, List<double[]> Means, List<double[]> Deviations,
+        List<double[]> HoldBrightness);
+
+    private readonly record struct KeyCrop(int X, int Y, int Width, int Height);
+
+    private static KeyCrop CreateKeyCrop(int width, int height, KeyGrid grid)
+    {
+        // FFmpeg's YUV420 crop requires even coordinates and dimensions. Aligning the
+        // region outwards changes no key samples but prevents the output frame size from
+        // being silently rounded and shifting every frame after the first.
+        var left = Math.Clamp(grid.Xs.Min() - grid.PatchHalfX, 0, width - 1) & ~1;
+        var top = Math.Clamp(grid.Ys.Min() - grid.PatchHalfY, 0, height - 1) & ~1;
+        var right = Math.Clamp(grid.Xs.Max() + grid.PatchHalfX, left + 1, width);
+        var bottom = Math.Clamp(grid.Ys.Max() + grid.PatchHalfY, top + 1, height);
+        right = Math.Min(width, (right + 1) & ~1);
+        bottom = Math.Min(height, (bottom + 1) & ~1);
+
+        return new KeyCrop(left, top, right - left, bottom - top);
+    }
+
+    private static FrameStatistics? ReadFrameStatisticsWithFfmpeg(string videoPath, KeyCrop crop,
+        double fps, KeyGrid grid, Action<string>? log, CancellationToken cancellationToken)
+    {
+        var ffmpeg = NativeAudioTools.FindTool("ffmpeg");
+        if (ffmpeg is null) return null;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in new[]
+                 {
+                     "-hide_banner", "-nostdin", "-loglevel", "error", "-noautorotate",
+                     "-i", videoPath,
+                     "-map", "0:v:0", "-an", "-sn", "-fps_mode", "passthrough",
+                     "-vf", $"crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y},format=bgr24",
+                     "-pix_fmt", "bgr24",
+                     "-f", "rawvideo", "pipe:1",
+                 })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+            throw new InvalidOperationException("无法启动 FFmpeg 解码进程。");
+        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        using var cancellationRegistration = cancellationToken.Register(() => NativeAudioTools.KillTree(process));
+
+        try
+        {
+            var times = new List<double>();
+            var means = new List<double[]>();
+            var deviations = new List<double[]>();
+            var holdBrightness = new List<double[]>();
+            var frameBytes = checked(crop.Width * crop.Height * 3);
+            var pixels = new byte[frameBytes];
+            var grayPixels = new byte[crop.Width * crop.Height];
+            var bluePixels = new byte[crop.Width * crop.Height];
+            using var input = new BufferedStream(process.StandardOutput.BaseStream, 1 << 20);
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = 0;
+                while (read < frameBytes)
+                {
+                    var count = input.Read(pixels, read, frameBytes - read);
+                    if (count == 0) break;
+                    read += count;
+                }
+                if (read == 0) break;
+                if (read != frameBytes)
+                {
+                    // Some FFmpeg builds truncate the final rawvideo frame while shutting
+                    // down. The complete frames already read are valid, so ignore only that
+                    // trailing partial frame and still verify the process exit code below.
+                    break;
+                }
+
+                for (var pixel = 0; pixel < grayPixels.Length; pixel++)
+                    bluePixels[pixel] = pixels[pixel * 3];
+                using var bgr = new Mat(crop.Height, crop.Width, MatType.CV_8UC3);
+                System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bgr.Data, frameBytes);
+                using var gray = new Mat();
+                Cv2.CvtColor(bgr, gray, ColorConversionCodes.BGR2GRAY);
+                System.Runtime.InteropServices.Marshal.Copy(gray.Data, grayPixels, 0, grayPixels.Length);
+                AddCropFrameStatistics(times, means, deviations, holdBrightness, grayPixels, bluePixels,
+                    crop, fps, grid);
+                if (times.Count % 300 == 0)
+                    log?.Invoke($"已分析 {times.Count / fps:F0} 秒…");
+            }
+
+            process.WaitForExit();
+            var error = errorTask.GetAwaiter().GetResult();
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException("FFmpeg 解码失败：" + error);
+            return new FrameStatistics(times, means, deviations, holdBrightness);
+        }
+        catch
+        {
+            NativeAudioTools.KillTree(process);
+            throw;
+        }
+    }
+
+    private static FrameStatistics ReadFrameStatisticsWithOpenCv(string videoPath, int width, int height,
+        double fps, KeyGrid grid, Action<string>? log, CancellationToken cancellationToken)
+    {
+        using var capture = new VideoCapture(videoPath);
+        if (!capture.IsOpened())
+            throw new InvalidOperationException("无法打开视频文件（格式不受支持或文件已损坏）：" + videoPath);
+        using var frame = new Mat();
+        using var grayFrame = new Mat();
+        var times = new List<double>();
+        var means = new List<double[]>();
+        var deviations = new List<double[]>();
+        var holdBrightness = new List<double[]>();
+        byte[]? grayPixels = null;
+        byte[]? bgrPixels = null;
+        byte[]? bluePixels = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!capture.Read(frame) || frame.Empty()) break;
+            Cv2.CvtColor(frame, grayFrame, ColorConversionCodes.BGR2GRAY);
+            var totalBytes = (int)grayFrame.Total();
+            if (grayPixels is null || grayPixels.Length != totalBytes)
+            {
+                grayPixels = new byte[totalBytes];
+                bluePixels = new byte[totalBytes];
+            }
+            var bgrBytes = checked(totalBytes * 3);
+            if (bgrPixels is null || bgrPixels.Length != bgrBytes) bgrPixels = new byte[bgrBytes];
+            System.Runtime.InteropServices.Marshal.Copy(grayFrame.Data, grayPixels, 0, totalBytes);
+            System.Runtime.InteropServices.Marshal.Copy(frame.Data, bgrPixels, 0, bgrBytes);
+            for (var pixel = 0; pixel < totalBytes; pixel++)
+                bluePixels![pixel] = bgrPixels[pixel * 3];
+            AddFrameStatistics(times, means, deviations, holdBrightness, grayPixels, bluePixels!,
+                width, height, fps, grid);
+            if (times.Count % 300 == 0)
+                log?.Invoke($"已分析 {times.Count / fps:F0} 秒…");
+        }
+        return new FrameStatistics(times, means, deviations, holdBrightness);
+    }
+
+    private static void AddFrameStatistics(List<double> times, List<double[]> means, List<double[]> deviations,
+        List<double[]> holdBrightness, byte[] grayPixels, byte[] bluePixels, int width, int height,
+        double fps, KeyGrid grid)
+    {
+        var frameMeans = new double[grid.Xs.Length];
+        var frameDeviations = new double[grid.Xs.Length];
+        var frameHoldBrightness = new double[grid.Xs.Length];
+        for (var key = 0; key < grid.Xs.Length; key++)
+        {
+            var x0 = Math.Clamp(grid.Xs[key] - grid.PatchHalfX, 0, width - 1);
+            var y0 = Math.Clamp(grid.Ys[key] - grid.PatchHalfY, 0, height - 1);
+            var x1 = Math.Clamp(grid.Xs[key] + grid.PatchHalfX, x0 + 1, width);
+            var y1 = Math.Clamp(grid.Ys[key] + grid.PatchHalfY, y0 + 1, height);
+            var sum = 0.0;
+            var sumSquares = 0.0;
+            for (var y = y0; y < y1; y++)
+            {
+                var rowOffset = y * width;
+                for (var x = x0; x < x1; x++)
+                {
+                    var luminance = (double)grayPixels[rowOffset + x];
+                    sum += luminance;
+                    sumSquares += luminance * luminance;
+                }
+            }
+            var sampled = (x1 - x0) * (y1 - y0);
+            var mean = sum / sampled;
+            var variance = Math.Max(0, sumSquares / sampled - mean * mean);
+            frameMeans[key] = mean;
+            frameDeviations[key] = Math.Sqrt(variance);
+            frameHoldBrightness[key] = MeasureHoldBrightness(bluePixels, width, grid.Xs[key], grid.Ys[key],
+                Math.Max(grid.PatchHalfX, grid.PatchHalfY));
+        }
+        times.Add(times.Count / fps);
+        means.Add(frameMeans);
+        deviations.Add(frameDeviations);
+        holdBrightness.Add(frameHoldBrightness);
+    }
+
+    private static void AddCropFrameStatistics(List<double> times, List<double[]> means,
+        List<double[]> deviations, List<double[]> holdBrightness, byte[] grayPixels, byte[] bluePixels,
+        KeyCrop crop, double fps, KeyGrid grid)
+    {
+        var frameMeans = new double[grid.Xs.Length];
+        var frameDeviations = new double[grid.Xs.Length];
+        var frameHoldBrightness = new double[grid.Xs.Length];
+        for (var key = 0; key < grid.Xs.Length; key++)
+        {
+            var x0 = Math.Max(grid.Xs[key] - grid.PatchHalfX, crop.X);
+            var y0 = Math.Max(grid.Ys[key] - grid.PatchHalfY, crop.Y);
+            var x1 = Math.Min(grid.Xs[key] + grid.PatchHalfX, crop.X + crop.Width);
+            var y1 = Math.Min(grid.Ys[key] + grid.PatchHalfY, crop.Y + crop.Height);
+
+            var sum = 0.0;
+            var sumSquares = 0.0;
+            for (var y = y0; y < y1; y++)
+            {
+                var rowOffset = (y - crop.Y) * crop.Width;
+                for (var x = x0; x < x1; x++)
+                {
+                    var luminance = grayPixels[rowOffset + x - crop.X];
+                    sum += luminance;
+                    sumSquares += luminance * luminance;
+                }
+            }
+            var sampled = (x1 - x0) * (y1 - y0);
+            var mean = sum / sampled;
+            var variance = Math.Max(0, sumSquares / sampled - mean * mean);
+            frameMeans[key] = mean;
+            frameDeviations[key] = Math.Sqrt(variance);
+            frameHoldBrightness[key] = MeasureHoldBrightness(bluePixels, crop.Width,
+                grid.Xs[key] - crop.X, grid.Ys[key] - crop.Y,
+                Math.Max(grid.PatchHalfX, grid.PatchHalfY));
+        }
+        times.Add(times.Count / fps);
+        means.Add(frameMeans);
+        deviations.Add(frameDeviations);
+        holdBrightness.Add(frameHoldBrightness);
+    }
+
+    private static double MeasureHoldBrightness(byte[] grayPixels, int width, int centerX, int centerY,
+        int patchHalf)
+    {
+        // The filled key body changes color while held, including after the onset flash
+        // fades. Measure its blue channel instead of the short-lived white center flash.
+        var innerRadius = 0;
+        var outerRadius = patchHalf * 1.55;
+        var innerRadiusSquared = innerRadius * innerRadius;
+        var outerRadiusSquared = outerRadius * outerRadius;
+        var radius = (int)Math.Ceiling(outerRadius);
+        var height = grayPixels.Length / width;
+        var sum = 0.0;
+        var sampled = 0;
+        for (var y = Math.Max(0, centerY - radius); y < Math.Min(height, centerY + radius); y++)
+        {
+            for (var x = Math.Max(0, centerX - radius); x < Math.Min(width, centerX + radius); x++)
+            {
+                var dx = x - centerX;
+                var dy = y - centerY;
+                var radiusSquared = dx * dx + dy * dy;
+                if (radiusSquared <= innerRadiusSquared || radiusSquared > outerRadiusSquared) continue;
+                sampled++;
+                sum += grayPixels[y * width + x];
+            }
+        }
+        return sampled == 0 ? 0 : sum / sampled;
+    }
+
     /// <summary>The 1080p key template, scaled to the actual frame size.</summary>
     private static KeyGrid DefaultKeyGrid(int width, int height)
     {
@@ -208,34 +452,201 @@ public static class VisualTranscriptionService
 
     /// <summary>
     /// Measures where the keys actually are. Recordings of the same instrument land up to
-    /// fifty pixels apart, so a few frames are probed for the 7x3 grid of bright key faces
-    /// and the template is only used when no frame yields a clean grid.
+    /// fifty pixels apart, so a few frames in the first ten seconds are probed for the
+    /// 7x2 / 7x3 grid of bright key faces and the template is only used when no frame
+    /// yields a clean grid.
     /// </summary>
-    private static KeyGrid? MeasureKeyGrid(string videoPath, int width, int height)
+    private static KeyGrid? MeasureKeyGrid(string videoPath, int width, int height, Action<string>? log,
+        CancellationToken cancellationToken)
     {
         using var probe = new VideoCapture(videoPath);
         if (!probe.IsOpened()) return null;
         var frameCount = probe.FrameCount;
-        var positions = frameCount > 30 ? new[] { 0.0, 0.15, 0.4, 0.7, 0.95 } : new[] { 0.0 };
-        foreach (var fraction in positions)
+        if (frameCount <= 0) return null;
+        var fps = probe.Fps;
+        if (fps <= 1 || fps > 240) fps = 30;
+        var earlyFrames = new[] { 0.0, 0.5, 2.5, 5.0, 7.5, 9.5 }
+            .Select(seconds => (int)Math.Min(frameCount - 1, Math.Round(seconds * fps)))
+            .Distinct()
+            .ToList();
+        var fallbackFrames = new[] { 0.15, 0.4, 0.7, 0.95 }
+            .Select(fraction => (int)Math.Min(frameCount - 1, Math.Round(frameCount * fraction)))
+            .ToList();
+
+        var candidate = MeasureKeyGridWithFfmpeg(videoPath, width, height, earlyFrames, log,
+            cancellationToken);
+        if (candidate is not null)
         {
-            if (fraction > 0) probe.PosFrames = (int)(frameCount * fraction);
+            if (candidate.Grid.Xs.Length == KeyGrid21KeyCount)
+                return candidate.Grid;
+
+            // Use one exact OpenCV decode at the candidate position. This keeps the
+            // original pixel mapping while avoiding the six random seeks that made AV1
+            // recordings slow.
+            probe.PosFrames = candidate.FrameIndex;
             using var frame = new Mat();
-            if (!probe.Read(frame) || frame.Empty()) continue;
+            if (probe.Read(frame) && !frame.Empty())
+            {
+                using var gray = new Mat();
+                Cv2.CvtColor(frame, gray, ColorConversionCodes.BGR2GRAY);
+                foreach (var threshold in KeyThresholds)
+                {
+                    var exact = FindKeyGrid(gray, threshold);
+                    if (exact is not null) return exact;
+                }
+            }
+            return candidate.Grid;
+        }
+
+        KeyGrid? bestGrid = null;
+        // If FFmpeg is unavailable, decode the early samples sequentially as well. This
+        // avoids codec-specific random-seek stalls and still locks a layout immediately.
+        probe.PosFrames = 0;
+        var earlyFrameSet = earlyFrames.ToHashSet();
+        var lastEarlyFrame = earlyFrames.Max();
+        using (var frame = new Mat())
+        {
+            for (var frameIndex = 0; frameIndex <= lastEarlyFrame; frameIndex++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!probe.Read(frame) || frame.Empty()) break;
+                if (earlyFrameSet.Contains(frameIndex) && ScanFrame(frame)) break;
+            }
+        }
+        if (bestGrid is null)
+            ScanFrames(fallbackFrames);
+        return bestGrid;
+
+        bool ScanFrame(Mat frame)
+        {
             using var gray = new Mat();
             Cv2.CvtColor(frame, gray, ColorConversionCodes.BGR2GRAY);
-            // Key faces are the brightest thing in the lower half, but how bright depends
-            // on the recording, so a ladder of thresholds is tried from strict to loose.
             foreach (var threshold in KeyThresholds)
             {
                 var grid = FindKeyGrid(gray, threshold);
-                if (grid is not null) return grid;
+                if (grid is null) continue;
+                if (bestGrid is null || grid.Xs.Length > bestGrid.Xs.Length)
+                    bestGrid = grid;
+                if (bestGrid.Xs.Length == KeyGrid21KeyCount)
+                    return true;
+            }
+            return false;
+        }
+
+        void ScanFrames(IEnumerable<int> frameIndexes)
+        {
+            foreach (var frameIndex in frameIndexes.Distinct())
+            {
+                probe.PosFrames = frameIndex;
+                using var frame = new Mat();
+                if (!probe.Read(frame) || frame.Empty()) continue;
+                // Key faces are the brightest thing in the lower half, but how bright depends
+                // on the recording, so a ladder of thresholds is tried from strict to loose.
+                if (ScanFrame(frame)) return;
             }
         }
-        return null;
+    }
+
+    private sealed record GridCandidate(KeyGrid Grid, int FrameIndex);
+
+    private static GridCandidate? MeasureKeyGridWithFfmpeg(string videoPath, int width, int height,
+        IReadOnlyList<int> frameIndexes, Action<string>? log, CancellationToken cancellationToken)
+    {
+        var ffmpeg = NativeAudioTools.FindTool("ffmpeg");
+        if (ffmpeg is null || frameIndexes.Count == 0) return null;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        var selectExpression = string.Join("+", frameIndexes.Distinct()
+            .Select(index => $"eq(n,{index})"));
+        foreach (var argument in new[]
+                 {
+                     "-hide_banner", "-nostdin", "-loglevel", "error", "-noautorotate",
+                     "-t", "10", "-i", videoPath,
+                     "-map", "0:v:0", "-an", "-sn", "-fps_mode", "passthrough",
+                     "-vf", $"select='{selectExpression}',format=gray",
+                     "-pix_fmt", "gray",
+                     "-f", "rawvideo", "pipe:1",
+                 })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+            throw new InvalidOperationException("无法启动 FFmpeg 键位采样。");
+        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        using var cancellationRegistration = cancellationToken.Register(() => NativeAudioTools.KillTree(process));
+
+        try
+        {
+            var frameBytes = checked(width * height);
+            var pixels = new byte[frameBytes];
+            using var input = new BufferedStream(process.StandardOutput.BaseStream, 1 << 20);
+            KeyGrid? bestGrid = null;
+            var bestFrameIndex = -1;
+            var sample = 0;
+            var sampledFrames = frameIndexes.Distinct().ToArray();
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = 0;
+                while (read < frameBytes)
+                {
+                    var count = input.Read(pixels, read, frameBytes - read);
+                    if (count == 0) break;
+                    read += count;
+                }
+                if (read != frameBytes) break;
+
+                if (bestGrid?.Xs.Length != KeyGrid21KeyCount)
+                {
+                    using var gray = new Mat(height, width, MatType.CV_8UC1);
+                    System.Runtime.InteropServices.Marshal.Copy(pixels, 0, gray.Data, frameBytes);
+                    foreach (var threshold in KeyThresholds)
+                    {
+                        var grid = FindKeyGrid(gray, threshold);
+                        if (grid is null) continue;
+                        if (bestGrid is null || grid.Xs.Length > bestGrid.Xs.Length)
+                        {
+                            bestGrid = grid;
+                            bestFrameIndex = sampledFrames[sample];
+                        }
+                        if (bestGrid.Xs.Length == KeyGrid21KeyCount)
+                            break;
+                    }
+                }
+                sample++;
+            }
+
+            process.WaitForExit();
+            var error = errorTask.GetAwaiter().GetResult();
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException("FFmpeg 键位采样失败：" + error);
+            return bestGrid is null ? null : new GridCandidate(bestGrid, bestFrameIndex);
+        }
+        catch (OperationCanceledException)
+        {
+            NativeAudioTools.KillTree(process);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            NativeAudioTools.KillTree(process);
+            log?.Invoke("FFmpeg 键位采样失败，回退到 OpenCV：" + ex.Message);
+            return null;
+        }
     }
 
     private static readonly int[] KeyThresholds = { 235, 220, 205, 190, 175 };
+    private const int KeyGrid21KeyCount = Key21Layout.KeyCount;
 
     private static KeyGrid? FindKeyGrid(Mat gray, int threshold)
     {

@@ -107,6 +107,29 @@ public sealed class NativeMidiWriterTests
     }
 
     [Fact]
+    public void WriteNotes_CanPreserveVisualNoteDuration()
+    {
+        var path = NewTempPath();
+        try
+        {
+            var notes = new[]
+            {
+                new NativeNote(1.0, 1.0 + 1.0 / 30.0, 60, 0.8),
+            };
+
+            NativeMidiWriter.WriteNotes(path, notes, 2, minimumNoteDurationSeconds: 0);
+            var (parsed, _) = MidiFileParser.ParseNotes(path);
+
+            var note = Assert.Single(parsed);
+            Assert.Equal(1.0 / 30.0, note.End - note.Start, 3);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void WriteNotes_DoesNotTruncateAtNotesOfAnotherPitch()
     {
         var path = NewTempPath();
@@ -159,6 +182,9 @@ public sealed class NativeMidiWriterTests
     {
         Assert.Throws<ArgumentException>(() => NativeMidiWriter.WriteNotes("", Array.Empty<NativeNote>(), 0));
         Assert.Throws<ArgumentNullException>(() => NativeMidiWriter.WriteNotes(NewTempPath(), null!, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            NativeMidiWriter.WriteNotes(NewTempPath(), Array.Empty<NativeNote>(), 0,
+                minimumNoteDurationSeconds: -1));
     }
 
     private static string NewTempPath() =>

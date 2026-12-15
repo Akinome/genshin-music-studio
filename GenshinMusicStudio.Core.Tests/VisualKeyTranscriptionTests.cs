@@ -177,7 +177,7 @@ public sealed class VisualKeyTranscriptionTests
     }
 
     [Fact]
-    public void DetectNotes_ExtendsInstantFlashToDefaultLength()
+    public void DetectNotes_UsesOneFrameForInstantFlash()
     {
         var (times, means, deviations) = Baseline();
         Flash(means, deviations, key: 1, startFrame: 40, endFrame: 40);
@@ -185,7 +185,67 @@ public sealed class VisualKeyTranscriptionTests
         var notes = VisualKeyTranscription.DetectNotes(times, means, deviations);
 
         var note = Assert.Single(notes);
-        Assert.Equal(VisualKeyTranscription.DefaultNoteLength, note.End - note.Start, 3);
+        Assert.Equal(1 / Fps, note.End - note.Start, 6);
+    }
+
+    [Fact]
+    public void DetectNotes_UsesNextFrameAsVisualRelease()
+    {
+        var (times, means, deviations) = Baseline();
+        Flash(means, deviations, key: 1, startFrame: 40, endFrame: 44);
+
+        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations);
+
+        var note = Assert.Single(notes);
+        Assert.Equal(5 / Fps, note.End - note.Start, 6);
+    }
+
+    [Fact]
+    public void DetectNotes_EstimatesReleaseForHighlightAtVideoEnd()
+    {
+        var (times, means, deviations) = Baseline();
+        Flash(means, deviations, key: 1, startFrame: Frames - 2, endFrame: Frames - 1);
+
+        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations);
+
+        var note = Assert.Single(notes);
+        Assert.Equal(2 / Fps, note.End - note.Start, 6);
+    }
+
+    [Fact]
+    public void DetectNotes_ExtendsHoldUntilKeyColorReturns()
+    {
+        var (times, means, deviations) = Baseline();
+        var holds = BaselineHolds();
+        Flash(means, deviations, key: 4, startFrame: 20, endFrame: 22);
+        Hold(holds, key: 4, startFrame: 23, endFrame: 53);
+
+        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations,
+            Enumerable.Range(0, Key21Layout.KeyCount).Select(VisualKeyTranscription.PitchForKey).ToArray(),
+            holds);
+
+        var note = Assert.Single(notes);
+        Assert.Equal(34 / Fps, note.End - note.Start, 6);
+    }
+
+    [Fact]
+    public void DetectNotes_DoesNotExtendHoldWhenKeyIsNotVisible()
+    {
+        var (times, means, deviations) = Baseline();
+        var holds = BaselineHolds();
+        Flash(means, deviations, key: 4, startFrame: 20, endFrame: 22);
+        for (var frame = 23; frame <= 60; frame++)
+        {
+            means[frame][4] = 0;
+            Hold(holds, key: 4, startFrame: frame, endFrame: frame);
+        }
+
+        var notes = VisualKeyTranscription.DetectNotes(times, means, deviations,
+            Enumerable.Range(0, Key21Layout.KeyCount).Select(VisualKeyTranscription.PitchForKey).ToArray(),
+            holds);
+
+        var note = Assert.Single(notes);
+        Assert.Equal(3 / Fps, note.End - note.Start, 6);
     }
 
     [Fact]
@@ -223,6 +283,18 @@ public sealed class VisualKeyTranscriptionTests
         return (times, means, deviations);
     }
 
+    private static List<double[]> BaselineHolds()
+    {
+        var holds = new List<double[]>();
+        for (var frame = 0; frame < Frames; frame++)
+        {
+            var values = new double[Key21Layout.KeyCount];
+            Array.Fill(values, 220);
+            holds.Add(values);
+        }
+        return holds;
+    }
+
     private static void Flash(List<double[]> means, List<double[]> deviations, int key, int startFrame, int endFrame)
     {
         for (var frame = startFrame; frame <= endFrame; frame++)
@@ -230,5 +302,11 @@ public sealed class VisualKeyTranscriptionTests
             means[frame][key] = 235;
             deviations[frame][key] = 3;
         }
+    }
+
+    private static void Hold(List<double[]> holds, int key, int startFrame, int endFrame)
+    {
+        for (var frame = startFrame; frame <= endFrame; frame++)
+            holds[frame][key] = 120;
     }
 }

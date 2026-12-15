@@ -11,10 +11,14 @@ public static class NativeMidiWriter
     /// <param name="path">Destination file path.</param>
     /// <param name="notes">Notes to write.</param>
     /// <param name="totalSeconds">Minimum total duration of the output file.</param>
-    public static void WriteNotes(string path, IReadOnlyList<NativeNote> notes, double totalSeconds)
+    /// <param name="minimumNoteDurationSeconds">Minimum written note length.</param>
+    public static void WriteNotes(string path, IReadOnlyList<NativeNote> notes, double totalSeconds,
+        double minimumNoteDurationSeconds = 0.08)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(notes);
+        if (minimumNoteDurationSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumNoteDurationSeconds));
 
         var events = new List<(long Tick, int Order, byte[] Data)>();
         var ordered = notes.OrderBy(note => note.Start).ToList();
@@ -38,7 +42,7 @@ public static class NativeMidiWriter
         {
             var note = ordered[index];
             var onTick = onTicks[index];
-            var end = Math.Max(note.End, note.Start + 0.08);
+            var end = Math.Max(note.End, note.Start + minimumNoteDurationSeconds);
             var offTick = (long)Math.Round(end * TicksPerSecond);
             if (nextSamePitchTick[index] != long.MaxValue)
                 offTick = Math.Min(offTick, nextSamePitchTick[index] - 1);

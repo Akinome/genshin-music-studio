@@ -202,7 +202,8 @@ public static class NativeStudioService
             text => emit?.Invoke(new StudioEvent { Type = "log", Text = text }), cancellationToken);
         var baseName = fileNameHint ?? Path.GetFileNameWithoutExtension(videoPath);
         var midiPath = Path.Combine(outDir, baseName + "_visual.mid");
-        NativeMidiWriter.WriteNotes(midiPath, result.Notes, result.Duration);
+        NativeMidiWriter.WriteNotes(midiPath, result.Notes, result.Duration,
+            minimumNoteDurationSeconds: 0);
         emit?.Invoke(new StudioEvent
         {
             Type = "log",

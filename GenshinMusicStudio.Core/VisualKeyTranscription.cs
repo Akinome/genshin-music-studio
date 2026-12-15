@@ -13,8 +13,8 @@ public static class VisualKeyTranscription
     /// <summary>Minimum visible brightness relative to the baseline for a usable frame.</summary>
     public const double VisibleFraction = 0.7;
 
-    /// <summary>Default note length when the highlight only lasts an instant.</summary>
-    public const double DefaultNoteLength = 0.15;
+    /// <summary>Fallback frame duration when the video timestamps cannot provide an interval.</summary>
+    public const double FallbackFrameDuration = 1.0 / 30.0;
 
     /// <summary>
     /// Largest difference between the frame indices of two consecutive pressed frames that
@@ -48,6 +48,23 @@ public static class VisualKeyTranscription
         IReadOnlyList<double[]> brightnessDeviation,
         IReadOnlyList<int> keyPitches)
     {
+        return DetectNotes(times, meanBrightness, brightnessDeviation, keyPitches, null);
+    }
+
+    /// <summary>Converts per-key frame statistics and optional hold-glow measurements into notes.</summary>
+    /// <param name="times">Frame timestamps in seconds, strictly increasing.</param>
+    /// <param name="meanBrightness">Per frame, per visible key mean brightness.</param>
+    /// <param name="brightnessDeviation">Per frame, per visible key spatial brightness deviation.</param>
+    /// <param name="keyPitches">MIDI pitch for each visible key, in row-major visual order.</param>
+    /// <param name="holdBrightness">Optional per-frame brightness of the glow outside each key.</param>
+    /// <returns>Detected notes ordered by start time.</returns>
+    public static List<NativeNote> DetectNotes(
+        IReadOnlyList<double> times,
+        IReadOnlyList<double[]> meanBrightness,
+        IReadOnlyList<double[]> brightnessDeviation,
+        IReadOnlyList<int> keyPitches,
+        IReadOnlyList<double[]>? holdBrightness)
+    {
         ArgumentNullException.ThrowIfNull(times);
         ArgumentNullException.ThrowIfNull(meanBrightness);
         ArgumentNullException.ThrowIfNull(brightnessDeviation);
@@ -55,6 +72,12 @@ public static class VisualKeyTranscription
         if (times.Count != meanBrightness.Count || times.Count != brightnessDeviation.Count)
         {
             throw new ArgumentException("Frame statistics must align with timestamps.");
+        }
+        if (holdBrightness is not null &&
+            (holdBrightness.Count != times.Count ||
+             holdBrightness.Any(values => values.Length < keyPitches.Count)))
+        {
+            throw new ArgumentException("Hold brightness must align with timestamps and visual keys.");
         }
         if (keyPitches.Count == 0)
         {
@@ -71,19 +94,23 @@ public static class VisualKeyTranscription
 
         var notes = new List<NativeNote>();
         if (times.Count == 0) return notes;
+        var frameDuration = EstimateFrameDuration(times);
 
         for (var key = 0; key < keyPitches.Count; key++)
         {
             var means = new double[times.Count];
             var deviations = new double[times.Count];
+            var holds = holdBrightness is null ? null : new double[times.Count];
             for (var frame = 0; frame < times.Count; frame++)
             {
                 means[frame] = meanBrightness[frame][key];
                 deviations[frame] = brightnessDeviation[frame][key];
+                if (holds is not null) holds[frame] = holdBrightness![frame][key];
             }
 
             var meanBaseline = Median(means);
             var deviationBaseline = Median(deviations);
+            var holdBaseline = holds is null ? 0 : Median(holds);
 
             var strengths = new double[times.Count];
             for (var frame = 0; frame < times.Count; frame++)
@@ -117,8 +144,31 @@ public static class VisualKeyTranscription
                 index++;
 
                 var start = times[runStart];
-                var end = times[runLast];
-                if (end - start < 0.10) end = start + DefaultNoteLength;
+                // A highlighted frame remains on screen until the next frame is
+                // presented. Using the release frame keeps short flashes from being
+                // flattened into a fixed 0.15s note and preserves sustained holds.
+                var releaseFrame = runLast + 1;
+                if (holds is not null)
+                {
+                    // A selected key is filled with a warmer color. Its blue-channel
+                    // brightness drops relative to the unfilled key face and remains low
+                    // for as long as the note is held.
+                    var holdThreshold = holdBaseline * 0.82;
+                    while (releaseFrame < times.Count)
+                    {
+                        // A low blue value only means "still held" while the key face is
+                        // actually visible. Scene changes and hidden performance UIs also
+                        // darken this sample, but must not stretch the note for seconds.
+                        var keyVisible = means[releaseFrame] > VisibleFraction * meanBaseline;
+                        if (keyVisible && holds[releaseFrame] <= holdThreshold)
+                            releaseFrame++;
+                        else
+                            break;
+                    }
+                }
+                var end = releaseFrame < times.Count
+                    ? times[releaseFrame]
+                    : times[runLast] + frameDuration;
                 var velocity = Math.Clamp(Math.Round(60 + runStrength / 2), 40, 120);
                 notes.Add(new NativeNote(start, end, keyPitches[key], velocity / 127.0));
             }
@@ -181,5 +231,17 @@ public static class VisualKeyTranscription
         Array.Sort(sorted);
         var middle = sorted.Length / 2;
         return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
+    private static double EstimateFrameDuration(IReadOnlyList<double> times)
+    {
+        if (times.Count < 2) return FallbackFrameDuration;
+        var intervals = new double[times.Count - 1];
+        for (var frame = 1; frame < times.Count; frame++)
+        {
+            intervals[frame - 1] = times[frame] - times[frame - 1];
+        }
+        var median = Median(intervals);
+        return median > 0 ? median : FallbackFrameDuration;
     }
 }

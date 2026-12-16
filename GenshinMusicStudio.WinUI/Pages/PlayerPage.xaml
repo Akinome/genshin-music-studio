@@ -73,7 +73,14 @@
                         </Button>
                         <TextBlock x:Name="TimeText" Text="0:00 / 0:00" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <ProgressBar x:Name="PlayProgress" Minimum="0" Maximum="100" />
+                    <Slider x:Name="PlayProgress"
+                            Minimum="0"
+                            Maximum="100"
+                            StepFrequency="0.1"
+                            IsThumbToolTipEnabled="True"
+                            AutomationProperties.Name="播放进度"
+                            IsEnabled="False"
+                            ValueChanged="PlayProgress_ValueChanged" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE767;" FontSize="16" VerticalAlignment="Center" />
                         <TextBlock Text="音量" VerticalAlignment="Center" />

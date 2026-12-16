@@ -110,7 +110,7 @@ public sealed partial class DownloadPage : Page
             SearchActions.Visibility = hasResults ? Visibility.Visible : Visibility.Collapsed;
             if (hasResults) SearchResultsView.SelectedIndex = 0;
             SearchStatusText.Text = hasResults
-                ? $"按「{keyword}」找到 {searchResults.Count} 个视频，选中后点「扒谱选中视频」。"
+                ? $"按「{keyword}」找到 {searchResults.Count} 个视频，选中后可点「AI扒谱选中视频」或「视觉扒谱选中视频」。"
                 : $"没有找到「{keyword}」相关视频。";
             _ = LoadCoversAsync(searchResults);
         }

@@ -26,6 +26,7 @@ public sealed class MidiPlayer : IDisposable
     private readonly object gate = new();
     private Thread? thread;
     private volatile bool stopRequested;
+    private volatile bool suppressStopNotification;
     private IntPtr handle;
     private bool opened;
     private IReadOnlyList<string> playlist = Array.Empty<string>();
@@ -169,6 +170,7 @@ public sealed class MidiPlayer : IDisposable
     public void Pause()
     {
         if (!IsPlaying) return;
+        var folder = PlayingFolder;
         pausedPosition = CurrentPosition;
         LogPlayback($"PAUSE at {pausedPosition:F3}s");
         IsPaused = true;
@@ -178,6 +180,7 @@ public sealed class MidiPlayer : IDisposable
         {
             current.Join(1500);
         }
+        PlayingFolder = folder;
         Instrument?.Suspend();
         // Never leave game keys pressed while paused.
         GameOutput?.ReleaseAll();
@@ -202,6 +205,52 @@ public sealed class MidiPlayer : IDisposable
         playbackStart = pausedPosition;
         LogPlayback($"RESUME from {playbackStart:F3}s");
         Instrument?.ResumeOutput();
+        thread = new Thread(PlayLoop) { IsBackground = true };
+        thread.Start();
+        PlayingChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Jumps to an absolute position in the current timeline. Active playback
+    /// restarts its schedule from the new position; paused playback moves the
+    /// paused position and stays paused.
+    /// </summary>
+    public void Seek(double position)
+    {
+        if (!IsPlaying && !IsPaused) return;
+
+        var duration = currentDuration;
+        var target = Math.Max(0, position);
+        if (duration > 0) target = Math.Min(target, duration);
+
+        if (IsPaused)
+        {
+            pausedPosition = target;
+            playbackStart = target;
+            playbackIndex = 0;
+            LogPlayback($"SEEK paused to {target:F3}s");
+            ReportProgress(target, duration);
+            return;
+        }
+
+        var folder = PlayingFolder;
+        suppressStopNotification = true;
+        stopRequested = true;
+        var current = thread;
+        if (current is { IsAlive: true } && current != Thread.CurrentThread)
+        {
+            current.Join(1500);
+        }
+        suppressStopNotification = false;
+        Instrument?.Suspend();
+        GameOutput?.ReleaseAll();
+        pausedPosition = target;
+        playbackStart = target;
+        playbackIndex = 0;
+        IsPaused = false;
+        stopRequested = false;
+        PlayingFolder = folder;
+        LogPlayback($"SEEK to {target:F3}s");
         thread = new Thread(PlayLoop) { IsBackground = true };
         thread.Start();
         PlayingChanged?.Invoke(true);
@@ -360,6 +409,31 @@ public sealed class MidiPlayer : IDisposable
             // Resume from the exact next event so nothing already played is
             // replayed (which used to fire a burst of notes after a pause).
             var index = playbackIndex;
+            if (startFrom > 0 && index == 0)
+            {
+                foreach (var note in MidiPlaybackTimeline.ActiveNotesAt(events, startFrom))
+                {
+                    EmitNoteOn(note.Pitch, note.Velocity, startFrom);
+                }
+            }
+
+            void EmitNoteOn(int pitch, int velocity, double eventTime)
+            {
+                if (PlayInGame && GameOutput is not null && GameKeyFor(pitch) is { } downKey)
+                {
+                    LogPlayback($"KEY DOWN {downKey} @ {eventTime:F3}s");
+                    GameOutput.KeyDown(downKey);
+                }
+                if (playLocalAudio && activeInstrument is not null)
+                {
+                    activeInstrument.PlayKey(pitch, Math.Clamp(velocityBoost, 0.1, 1.0));
+                }
+                else if (playLocalAudio)
+                {
+                    var noteOn = 0x90 | (Key21Layout.FoldPitch(pitch) << 8) | (velocity << 16);
+                    midiOutShortMsg(handle, ScaleWindowsSynthVelocity(noteOn));
+                }
+            }
             var lastReport = -1.0;
             while (index < events.Count)
             {
@@ -378,20 +452,7 @@ public sealed class MidiPlayer : IDisposable
                     if (startFrom > 0 && evt.Time < startFrom - 0.05) continue;
                     if (evt.IsOn)
                     {
-                        if (PlayInGame && GameOutput is not null && GameKeyFor(evt.Pitch) is { } downKey)
-                        {
-                            LogPlayback($"KEY DOWN {downKey} @ {evt.Time:F3}s");
-                            GameOutput.KeyDown(downKey);
-                        }
-                        if (playLocalAudio && activeInstrument is not null)
-                        {
-                            activeInstrument.PlayKey(evt.Pitch, Math.Clamp(velocityBoost, 0.1, 1.0));
-                        }
-                        else if (playLocalAudio)
-                        {
-                            var noteOn = 0x90 | (Key21Layout.FoldPitch(evt.Pitch) << 8) | (evt.Velocity << 16);
-                            midiOutShortMsg(handle, ScaleWindowsSynthVelocity(noteOn));
-                        }
+                        EmitNoteOn(evt.Pitch, evt.Velocity, evt.Time);
                     }
                     else
                     {
@@ -447,8 +508,11 @@ public sealed class MidiPlayer : IDisposable
             {
                 CloseSynthesizer(handleAtStart);
             }
-            PlayingFolder = null;
-            PlayingChanged?.Invoke(false);
+            if (!suppressStopNotification)
+            {
+                PlayingFolder = null;
+                PlayingChanged?.Invoke(false);
+            }
         }
     }
 

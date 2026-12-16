@@ -47,4 +47,41 @@ public sealed class PlaybackProgressStateTests
             state.CalculatePercent(position: 30, eventDuration),
             state.CalculatePercent(position: 30, frameDuration));
     }
+
+    [Fact]
+    public void PercentToPosition_MapsSliderPercentToTimelineSeconds()
+    {
+        Assert.Equal(0, PlaybackProgressState.PercentToPosition(0, 120));
+        Assert.Equal(30, PlaybackProgressState.PercentToPosition(25, 120));
+        Assert.Equal(120, PlaybackProgressState.PercentToPosition(100, 120));
+    }
+
+    [Fact]
+    public void PercentToPosition_ClampsOutOfRangeAndZeroDuration()
+    {
+        Assert.Equal(0, PlaybackProgressState.PercentToPosition(-10, 120));
+        Assert.Equal(120, PlaybackProgressState.PercentToPosition(150, 120));
+        Assert.Equal(0, PlaybackProgressState.PercentToPosition(50, 0));
+    }
+
+    [Fact]
+    public void CanSeek_RequiresLoadedTrackAndActiveOrPausedPlayback()
+    {
+        Assert.False(PlaybackProgressState.CanSeek(
+            hasTrack: false,
+            isPlaying: true,
+            isPaused: false));
+        Assert.False(PlaybackProgressState.CanSeek(
+            hasTrack: true,
+            isPlaying: false,
+            isPaused: false));
+        Assert.True(PlaybackProgressState.CanSeek(
+            hasTrack: true,
+            isPlaying: true,
+            isPaused: false));
+        Assert.True(PlaybackProgressState.CanSeek(
+            hasTrack: true,
+            isPlaying: false,
+            isPaused: true));
+    }
 }

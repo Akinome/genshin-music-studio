@@ -13,6 +13,34 @@
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="两种扒谱方式怎么选？" FontWeight="SemiBold" />
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="AI 扒谱（听声音）" FontWeight="SemiBold" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="用模型从音频推断音高、起止时间。适合本地音频、普通视频、钢琴录音、人声或哼唱；没有原琴键盘画面也能处理。受混音、噪声和模型影响，可能错音、漏音或多音，无法保证与演示按键完全一致，后续还要转换成原神可演奏 MIDI。" />
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="选 AI：只有音频、没有键盘画面，或想扒原曲而不是复刻演示时。" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="视觉扒谱（看画面）" FontWeight="SemiBold" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="不识别声音，直接读取全屏原琴 14 / 21 键的高亮和颜色持续状态，还原真实按键、起止时间及圆号长按。适合原琴演奏录屏（1080p 最佳），输出可直接使用的原琴 MIDI；但画面没有完整键盘、被裁剪或遮挡时不可用，极快连打也可能漏检。" />
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="选视觉：本地视频有完整原琴键盘画面，想直接复刻演示按键或乐器长按时。" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="简单记：AI 是“听懂声音猜音符”，视觉是“看见按键抄按键”。有完整键盘画面优先视觉；没有键盘画面才用 AI。" />
+                </StackPanel>
+            </Border>
+
+            <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
                     <TextBlock Text="输入与输出" FontWeight="SemiBold" />
                     <Grid ColumnSpacing="8" RowSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

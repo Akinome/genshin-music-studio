@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Path = System.IO.Path;
@@ -31,12 +32,33 @@ public sealed partial class PlayerPage : Page
     private readonly WaterfallVisualization waterfallMode = new();
     private readonly KeyboardVisualization keyboardMode = new();
     private readonly PlaybackProgressState progressState = new();
+    private readonly SeekTimeTooltipConverter seekToolTipConverter = new();
+    private bool isSeeking;
+    private bool seekValueChanged;
+    private bool suppressProgressSync;
     private string? renderedSheetFile;
     private double renderedSheetOffset = -1;
 
     public PlayerPage()
     {
         InitializeComponent();
+        PlayProgress.ThumbToolTipValueConverter = seekToolTipConverter;
+        PlayProgress.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(PlayProgress_PointerPressed),
+            handledEventsToo: true);
+        PlayProgress.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(PlayProgress_PointerReleased),
+            handledEventsToo: true);
+        PlayProgress.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(PlayProgress_PointerCaptureLost),
+            handledEventsToo: true);
+        PlayProgress.AddHandler(
+            UIElement.PointerCanceledEvent,
+            new PointerEventHandler(PlayProgress_PointerCanceled),
+            handledEventsToo: true);
         renderTimer = DispatcherQueue.CreateTimer();
         renderTimer.Interval = TimeSpan.FromMilliseconds(16);
         renderTimer.Tick += (_, _) => OnFrame();
@@ -106,6 +128,8 @@ public sealed partial class PlayerPage : Page
     private void PlayerPage_Unloaded(object sender, RoutedEventArgs e)
     {
         StopTimers();
+        isSeeking = false;
+        seekValueChanged = false;
         App.GameKeys.ReleaseAll();
         App.InputGuard.Stop();
         App.InputGuard.StatusChanged -= InputGuard_StatusChanged;
@@ -540,8 +564,89 @@ public sealed partial class PlayerPage : Page
         var displayDuration = total > 0
             ? total
             : progressState.ResolveFrameDuration(App.Player.CurrentDuration, duration);
+        seekToolTipConverter.Duration = displayDuration;
+        if (isSeeking) return;
         TimeText.Text = FormatTime(position) + " / " + FormatTime(displayDuration);
-        PlayProgress.Value = progressState.CalculatePercent(position, displayDuration);
+        SetProgressSilently(progressState.CalculatePercent(position, displayDuration));
+    }
+
+    private double CurrentTimelineDuration()
+        => progressState.ResolveFrameDuration(App.Player.CurrentDuration, duration);
+
+    private void SetProgressSilently(double percent)
+    {
+        suppressProgressSync = true;
+        try
+        {
+            PlayProgress.Value = percent;
+        }
+        finally
+        {
+            suppressProgressSync = false;
+        }
+    }
+
+    private void PlayProgress_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!PlayProgress.IsEnabled) return;
+        isSeeking = true;
+        seekValueChanged = false;
+    }
+
+    private void PlayProgress_PointerReleased(object sender, PointerRoutedEventArgs e)
+        => FinishSeeking(commit: true);
+
+    private void PlayProgress_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        => FinishSeeking(commit: true);
+
+    private void PlayProgress_PointerCanceled(object sender, PointerRoutedEventArgs e)
+        => FinishSeeking(commit: false);
+
+    private void FinishSeeking(bool commit)
+    {
+        if (!isSeeking) return;
+        isSeeking = false;
+        if (!commit || !seekValueChanged)
+        {
+            UpdatePlaybackProgress(App.Player.CurrentPosition, CurrentTimelineDuration());
+            return;
+        }
+        CommitSeek(PlayProgress.Value);
+    }
+
+    private void PlayProgress_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (suppressProgressSync) return;
+        var total = CurrentTimelineDuration();
+        if (total <= 0) return;
+        seekToolTipConverter.Duration = total;
+        if (isSeeking)
+        {
+            seekValueChanged = true;
+            var preview = PlaybackProgressState.PercentToPosition(e.NewValue, total);
+            TimeText.Text = FormatTime(preview) + " / " + FormatTime(total);
+            return;
+        }
+        CommitSeek(e.NewValue);
+    }
+
+    private void CommitSeek(double percent)
+    {
+        var total = CurrentTimelineDuration();
+        if (!PlaybackProgressState.CanSeek(
+                total > 0,
+                App.Player.IsPlaying,
+                App.Player.IsPaused))
+        {
+            UpdatePlaybackProgress(App.Player.CurrentPosition, total);
+            return;
+        }
+        var target = PlaybackProgressState.PercentToPosition(percent, total);
+        App.Player.Seek(target);
+        lastUiUpdate = -1;
+        lastKeyAnimation = -1;
+        visualization?.Update(App.Player.CurrentPosition);
+        UpdatePlaybackProgress(App.Player.CurrentPosition, CurrentTimelineDuration());
     }
 
     private void OnKeyFrame()
@@ -582,6 +687,15 @@ public sealed partial class PlayerPage : Page
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
         PlayText.Text = playing ? "暂停" : paused ? "继续" : "播放";
         StopButton.IsEnabled = playing || paused;
+        var total = CurrentTimelineDuration();
+        var canSeek = PlaybackProgressState.CanSeek(total > 0, playing, paused);
+        if (!canSeek && isSeeking)
+        {
+            isSeeking = false;
+            seekValueChanged = false;
+            UpdatePlaybackProgress(App.Player.CurrentPosition, total);
+        }
+        PlayProgress.IsEnabled = canSeek;
     }
 
     private void RenderRoll(
@@ -596,7 +710,7 @@ public sealed partial class PlayerPage : Page
             && !string.Equals(App.Player.CurrentFile, path, StringComparison.OrdinalIgnoreCase))
         {
             App.Player.Stop();
-            PlayProgress.Value = 0;
+            SetProgressSilently(0);
         }
         try
         {
@@ -632,7 +746,7 @@ public sealed partial class PlayerPage : Page
         if (visualization is null) SetMode(waterfallMode);
         else visualization.Initialize(RollViewport, notes, duration);
         LogState("RenderRoll: " + Path.GetFileName(path));
-        if (preservePlayback && App.Player.IsPlaying)
+        if (preservePlayback && (App.Player.IsPlaying || App.Player.IsPaused))
         {
             visualization?.Update(App.Player.CurrentPosition);
             UpdatePlaybackProgress(App.Player.CurrentPosition, duration);

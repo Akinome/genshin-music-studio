@@ -10,7 +10,35 @@
     <ScrollViewer>
         <StackPanel Padding="24,18,24,24" Spacing="14">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="链接一键处理" />
-            <TextBlock Text="下载音频或视频，调用 Basic Pitch 扒谱，再提取成原神纯旋律 MIDI。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="下载音频或视频，可用 AI 扒谱听声音转 MIDI，也可用视觉扒谱看原琴按键直接还原演奏。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="两种扒谱方式怎么选？" FontWeight="SemiBold" />
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="AI 扒谱（听声音）" FontWeight="SemiBold" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="用模型从音频推断音高、起止时间。适合普通歌曲、钢琴、人声或没有原琴键盘画面的视频；也能处理非演奏录屏。受混音、噪声和模型影响，可能错音、漏音或多音，无法保证与演示按键完全一致，后续还要转换成原神可演奏 MIDI。" />
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="选 AI：只有音频、没有键盘画面，或想转原曲而不是复刻演示时。" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="视觉扒谱（看画面）" FontWeight="SemiBold" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="不识别声音，直接读取全屏原琴 14 / 21 键的高亮和颜色持续状态，还原真实按键、起止时间及圆号长按。适合 B 站原琴演奏录屏（1080p 最佳），输出可直接使用的原琴 MIDI；但画面没有完整键盘、被裁剪或遮挡时不可用，极快连打也可能漏检。" />
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="选视觉：有完整原琴键盘画面，想直接复刻演示按键或乐器长按时。" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="简单记：AI 是“听懂声音猜音符”，视觉是“看见按键抄按键”。有完整键盘画面优先视觉；没有键盘画面才用 AI。" />
+                </StackPanel>
+            </Border>
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
@@ -27,7 +55,7 @@
                               Checked="AppendYuanQin_Changed" Unchecked="AppendYuanQin_Changed" />
                     <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="搜索后选中结果，可直接扒谱；输出按「UP主 - 标题」命名。" />
+                               Text="搜索后选中结果，可直接 AI 扒谱或视觉扒谱；输出按「UP主 - 标题」命名。" />
                     <ListView x:Name="SearchResultsView" MaxHeight="240" SelectionMode="Single" Visibility="Collapsed"
                               DoubleTapped="SearchResultsView_DoubleTapped">
                         <ListView.ItemTemplate>
@@ -53,7 +81,8 @@
                     </ListView>
                     <StackPanel x:Name="SearchActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                         <Button Content="填入链接" Click="UseSearchResult_Click" />
-                        <Button Content="扒谱选中视频" Style="{StaticResource AccentButtonStyle}" Click="TranscribeSearchResult_Click" />
+                        <Button Content="AI扒谱选中视频" Style="{StaticResource AccentButtonStyle}" Click="TranscribeSearchResult_Click"
+                                ToolTipService.ToolTip="下载音频后用 AI 模型听声音推断音符，再转换成原神 MIDI（适合没有完整原琴键盘画面的视频）" />
                         <Button Content="视觉扒谱选中视频" Click="VisualTranscribeSearchResult_Click"
                                 ToolTipService.ToolTip="识别视频画面中的按键高亮，直接还原演奏按键（适合原琴演奏视频）" />
                     </StackPanel>

@@ -131,6 +131,36 @@ function Get-ReleaseNotesText {
     throw "Release notes were not provided and CHANGELOG.md has no '$Tag' section."
 }
 
+function Get-ChangelogHighlight {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Tag
+    )
+
+    if (-not (Test-Path -LiteralPath $changelogPath)) {
+        return $null
+    }
+
+    $escapedTag = [Regex]::Escape($Tag)
+    $headingPattern = "^##\s+\[?$escapedTag\]?(?:\s+[-:].*)?\s*$"
+    $inSection = $false
+    foreach ($line in Get-Content -LiteralPath $changelogPath) {
+        if (-not $inSection) {
+            if ($line -match $headingPattern) {
+                $inSection = $true
+            }
+            continue
+        }
+        if ($line -match '^##\s+') {
+            break
+        }
+        if ($line -match '^\s*>\s*(.+?)\s*$') {
+            return $Matches[1].Trim()
+        }
+    }
+    return $null
+}
+
 function Test-RemoteTag {
     param(
         [Parameter(Mandatory = $true)]
@@ -160,7 +190,13 @@ function Test-ExistingRelease {
 Push-Location $root
 try {
     if ([string]::IsNullOrWhiteSpace($ReleaseName)) {
-        $ReleaseName = "$Version - Genshin Music Studio"
+        $highlight = Get-ChangelogHighlight -Tag $Version
+        $ReleaseName = if ([string]::IsNullOrWhiteSpace($highlight)) {
+            $Version
+        }
+        else {
+            "$Version - $highlight"
+        }
     }
 
     Write-Host "=== Genshin Music Studio release builder ==="

@@ -236,7 +236,17 @@ release\GenshinMusicStudio-win-x64.zip
 
 仓库使用 GitHub Actions 自动构建 Windows x64 发布包并上传到 GitHub Release：
 
-1. 在 `CHANGELOG.md` 中新增与版本号对应的章节，例如 `## v0.5.4 - 2026-11-18`，并写明修复的 Bug。
+1. 在 `CHANGELOG.md` 中新增与版本号对应的章节，并在开头写一行 `>` 亮点说明作为 Release 标题里的重点更新，再写明新增功能与修复的 Bug。例如：
+
+   ```markdown
+   ## v0.5.5 - 2026-12-20
+
+   > 新增某某功能与某某优化
+
+   ### 新增
+   ...
+   ```
+
 2. 推送版本标签：
 
    ```powershell
@@ -244,7 +254,7 @@ release\GenshinMusicStudio-win-x64.zip
    git push origin v0.5.4
    ```
 
-   `Build and Release` 工作流会自动运行测试、构建、校验 SHA256，并创建正式 Release。
+   `Build and Release` 工作流会自动运行测试、构建、校验 SHA256，并创建正式 Release。Release 标题默认使用 `v0.5.5 - 新增某某功能与某某优化` 这种“版本号 + 重点更新”格式；工作流手动运行时填写的 `release_name` 会优先覆盖它。
 
 也可以在 GitHub 仓库的 **Actions → Build and Release → Run workflow** 中手动运行，填写版本号和 Release 说明。若标签不存在，工作流会在当前提交创建并推送标签。
 
@@ -260,6 +270,7 @@ GenshinMusicStudio-win-x64.zip.sha256
 ```powershell
 pwsh -ExecutionPolicy Bypass -File packaging\build_release.ps1 `
   -Version v0.5.4 `
+  -ReleaseName "v0.5.4 - 视觉扒谱长按识别与播放进度条拖动" `
   -ReleaseNotes "修复播放时间轴、瀑布流渲染和原神内弹奏问题。"
 ```
 

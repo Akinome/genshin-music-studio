@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       release_name:
-        description: "Release title shown on GitHub"
+        description: "Release title highlighting the most important updates; leave empty to use the '>' highlight line in CHANGELOG.md"
         required: false
         type: string
       release_notes:

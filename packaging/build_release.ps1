@@ -243,7 +243,10 @@ try {
         Invoke-Native -Command "git" -Arguments @("push", "origin", "refs/tags/$Version")
     }
     else {
-        Invoke-Native -Command "git" -Arguments @("fetch", "origin", "tag", $Version)
+        & git rev-parse --quiet --verify "refs/tags/$Version" 1>$null 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Invoke-Native -Command "git" -Arguments @("fetch", "origin", "tag", $Version)
+        }
     }
 
     if (-not $DryRun) {

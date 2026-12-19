@@ -36,6 +36,18 @@ public sealed partial class PlayerPage : Page
     private bool isSeeking;
     private bool seekValueChanged;
     private bool suppressProgressSync;
+    private bool loadingSettings;
+    private bool uiIdle;
+    private int uiIdleFrames;
+
+    /// <summary>
+    /// Consecutive idle render frames before the page is restored to the
+    /// "播放" state. A single frame is not reliable: the run thread started by
+    /// a seek may not have published its clock yet, and resetting on that
+    /// frame would stop the timers before the sheet finishes.
+    /// </summary>
+    private const int IdleFramesBeforeReset = 6;
+    private DispatcherQueueTimer? syncTimer;
     private string? renderedSheetFile;
     private double renderedSheetOffset = -1;
 
@@ -65,6 +77,11 @@ public sealed partial class PlayerPage : Page
         keyTimer = DispatcherQueue.CreateTimer();
         keyTimer.Interval = TimeSpan.FromMilliseconds(33);
         keyTimer.Tick += (_, _) => OnKeyFrame();
+        // Independent of PlayingChanged: keeps the buttons truthful even if a
+        // stop notification is lost while the user drags the progress bar.
+        syncTimer = DispatcherQueue.CreateTimer();
+        syncTimer.Interval = TimeSpan.FromMilliseconds(100);
+        syncTimer.Tick += (_, _) => SyncPlaybackState();
         RollViewport.SizeChanged += (_, args) =>
         {
             RollViewport.Clip = new RectangleGeometry
@@ -93,10 +110,13 @@ public sealed partial class PlayerPage : Page
         BoostText.Text = (int)Math.Round(App.Player.VelocityBoost * 100) + "%";
         BoostSlider.ValueChanged += BoostSlider_ValueChanged;
         var settings = AppSettings.Load();
+        loadingSettings = true;
         App.GameKeys.BackgroundMode = settings.PlayInGameBackground ?? false;
         BackgroundModeCheck.IsChecked = App.GameKeys.BackgroundMode;
         InGameButton.IsChecked = settings.PlayInGame ?? false;
+        AutoFoldCheck.IsChecked = settings.AutoFold ?? false;
         GuardCheck.IsChecked = settings.PlayInGameGuard ?? false;
+        loadingSettings = false;
         ApplyGameOutput();
         UpdateGameWindowStatus();
         var pageContext = PlaybackSheetResolver.ResolvePageContext(
@@ -123,10 +143,12 @@ public sealed partial class PlayerPage : Page
             StartTimers();
         }
         UpdateControls();
+        syncTimer?.Start();
     }
 
     private void PlayerPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        syncTimer?.Stop();
         StopTimers();
         isSeeking = false;
         seekValueChanged = false;
@@ -147,8 +169,10 @@ public sealed partial class PlayerPage : Page
     {
         App.GameKeys.BackgroundMode = BackgroundModeCheck.IsChecked == true;
         App.Player.PlayInGame = InGameButton.IsChecked == true;
+        App.Player.AutoFold = AutoFoldCheck.IsChecked == true;
         App.Player.GameOutput = App.GameKeys;
         App.InputGuard.Enabled = GuardCheck.IsChecked == true;
+        UpdateGameDependentOptions();
         gameWarningShown = false;
         App.GameKeys.ClearFailure();
         // 守卫只在原神内弹奏时有意义；已经暂停或停止时启动它也不会有副作用。
@@ -166,6 +190,7 @@ public sealed partial class PlayerPage : Page
 
     private void GuardCheck_Changed(object sender, RoutedEventArgs e)
     {
+        if (loadingSettings) return;
         ApplyGameOutput();
         SaveGameSettings();
     }
@@ -175,7 +200,7 @@ public sealed partial class PlayerPage : Page
     {
         if (InGameButton.IsChecked != true)
         {
-            GuardText.Text = "仅原神内弹奏时可用";
+            GuardText.Text = string.Empty;
             return;
         }
 
@@ -197,11 +222,84 @@ public sealed partial class PlayerPage : Page
         SaveGameSettings();
     }
 
+    /// <summary>
+    /// 后台模式和演奏守卫只在原神内弹奏时有意义，未启用时置灰，
+    /// 保留勾选状态，下次启用原神内弹奏时自动恢复。
+    /// </summary>
+    private void UpdateGameDependentOptions()
+    {
+        var inGame = InGameButton.IsChecked == true;
+        BackgroundModeCheck.IsEnabled = inGame;
+        GuardCheck.IsEnabled = inGame;
+        if (!inGame) GameWindowText.Text = string.Empty;
+    }
+
     private void BackgroundMode_Changed(object sender, RoutedEventArgs e)
     {
+        if (loadingSettings) return;
         ApplyGameOutput();
         UpdateGameWindowStatus();
         SaveGameSettings();
+    }
+
+    private void AutoFoldCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        ApplyGameOutput();
+        SaveGameSettings();
+        // Restoring the saved setting while the page loads must not touch
+        // the visualization before the sheet is rendered.
+        if (loadingSettings) return;
+        // Reflect the folded keys on the sheet and rebuild the running
+        // schedule so both local sound and game keys switch immediately.
+        ReinitializeVisualization();
+        App.Player.RestartForAutoFoldChange();
+    }
+
+    /// <summary>
+    /// Folds the displayed notes onto the current instrument's keys when
+    /// automatic folding is enabled, matching what is actually played.
+    /// </summary>
+    private void ReinitializeVisualization()
+    {
+        RefreshKeyboardModeLabel();
+        if (visualization is null || notes.Count == 0) return;
+        InitializeVisualization(visualization);
+        visualization.Update(App.Player.CurrentPosition);
+    }
+
+    private IReadOnlyList<MidiPlayer.MidiNote> DisplayNotes()
+    {
+        if (AutoFoldCheck.IsChecked != true) return notes;
+        // Match MidiPlayer exactly: a null instrument (Windows synth) folds
+        // into the 21-key lyre range.
+        return notes
+            .Select(note => note with
+            {
+                Pitch = PlaybackFold.Apply(note.Pitch, App.Player.Instrument?.Layout),
+            })
+            .ToList();
+    }
+
+    private void InitializeVisualization(IMidiVisualization mode)
+    {
+        var displayedNotes = DisplayNotes();
+        var layout = App.Player.Instrument?.Layout;
+        var playable = displayedNotes
+            .Select(note => layout is null
+                ? MidiPlayabilityCalculator.IsDirectLyrePitch(note.Pitch)
+                : layout.IsExactPlayablePitch(note.Pitch))
+            .ToList();
+        Func<int, bool> pitchPlayable = layout is null
+            ? MidiPlayabilityCalculator.IsDirectLyrePitch
+            : layout.IsExactPlayablePitch;
+        mode.Initialize(RollViewport, displayedNotes, duration, playable, pitchPlayable);
+        RefreshKeyboardModeLabel();
+    }
+
+    private void RefreshKeyboardModeLabel()
+    {
+        KeyboardModeButton.Content =
+            KeyboardVisualization.DisplayNameFor(App.Player.Instrument?.Layout);
     }
 
     private void DetectGame_Click(object sender, RoutedEventArgs e) => UpdateGameWindowStatus();
@@ -212,6 +310,7 @@ public sealed partial class PlayerPage : Page
         settings.PlayInGame = InGameButton.IsChecked == true;
         settings.PlayInGameBackground = BackgroundModeCheck.IsChecked == true;
         settings.PlayInGameGuard = GuardCheck.IsChecked == true;
+        settings.AutoFold = AutoFoldCheck.IsChecked == true;
         AppSettings.Save(settings);
     }
 
@@ -340,7 +439,8 @@ public sealed partial class PlayerPage : Page
     private static readonly Dictionary<string, string> InstrumentNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Lyre"] = "风物之诗琴",
-        ["DunDun"] = "豪鼓",
+        ["DunDun"] = "荒泷·盛世豪鼓",
+        ["BanquetDrum"] = "绮筵之鼓",
         ["Zither"] = "镜花之琴",
         ["Old-Zither"] = "镜花之琴(旧版)",
         ["DjemDjemDrum"] = "聚聚鼓",
@@ -407,6 +507,7 @@ public sealed partial class PlayerPage : Page
         if (folder.Length == 0)
         {
             App.Player.SetInstrument(null, sequence);
+            ReinitializeVisualization();
             ResumeAfterInstrumentChange(continuation);
             return;
         }
@@ -422,11 +523,7 @@ public sealed partial class PlayerPage : Page
             {
                 SetMode(keyboardMode);
             }
-            else if (visualization == keyboardMode)
-            {
-                visualization.Initialize(RollViewport, notes, duration);
-            }
-            KeyboardModeButton.Content = keyboardMode.Name;
+            ReinitializeVisualization();
             ResumeAfterInstrumentChange(continuation);
         }
         catch (Exception ex)
@@ -486,11 +583,14 @@ public sealed partial class PlayerPage : Page
 
     private void Player_PlayingChanged(bool playing)
     {
+        LogPlaybackState(playing ? "EVENT playing" : "EVENT stopped");
         DispatcherQueue.TryEnqueue(() =>
         {
             UpdateControls();
             if (playing)
             {
+                uiIdle = false;
+                uiIdleFrames = 0;
                 StartTimers();
                 // 守卫跟着演奏跑：暂停、停止或切到本地播放时立即停下的检测。
                 if (App.Player.PlayInGame && App.InputGuard.Enabled)
@@ -544,7 +644,33 @@ public sealed partial class PlayerPage : Page
     private void OnFrame()
     {
         var position = App.Player.CurrentPosition;
-        if (!App.Player.IsPlaying) return;
+        if (!App.Player.IsPlaying)
+        {
+            // The stop notification can be swallowed while the user is
+            // dragging the progress bar. Require several consecutive idle
+            // frames: right after a seek the new run thread may not have
+            // published its clock yet, and reacting to that single frame
+            // would stop the timers before the sheet actually finished.
+            if (App.Player.IsPaused)
+            {
+                uiIdleFrames = 0;
+                return;
+            }
+            uiIdleFrames++;
+            if (uiIdleFrames < IdleFramesBeforeReset || uiIdle)
+            {
+                return;
+            }
+            uiIdle = true;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                StopTimers();
+                UpdateControls();
+            });
+            return;
+        }
+        uiIdle = false;
+        uiIdleFrames = 0;
         visualization?.Update(position);
         if (position - lastUiUpdate >= 0.25)
         {
@@ -680,6 +806,60 @@ public sealed partial class PlayerPage : Page
         keyTimer?.Stop();
     }
 
+    /// <summary>
+    /// Self-healing state sync. Compares the player's real state with what the
+    /// controls show and corrects a mismatch, so a swallowed stop notification
+    /// can never leave the page on "暂停/停止" after the sheet has finished.
+    /// </summary>
+    private void SyncPlaybackState()
+    {
+        var playing = App.Player.IsPlaying;
+        var paused = App.Player.IsPaused;
+        // A run whose thread is stuck in the synth driver never reports its
+        // stop, but the clock has still reached the end. Treat "position at
+        // the end while nominally playing" as finished so the controls reset.
+        var total = CurrentTimelineDuration();
+        var atEnd = total > 0
+            && App.Player.CurrentPosition >= total - 0.05
+            && !paused;
+        if (atEnd && playing)
+        {
+            LogPlaybackState("SYNC reached end while thread still active, resetting");
+            App.Player.Stop();
+            playing = false;
+        }
+        var expected = playing ? "暂停" : paused ? "继续" : "播放";
+        if (PlayText.Text == expected && StopButton.IsEnabled == (playing || paused))
+        {
+            return;
+        }
+        LogPlaybackState(
+            $"SYNC controls said '{PlayText.Text}' enabled={StopButton.IsEnabled}, " +
+            $"player playing={playing} paused={paused}");
+        UpdateControls();
+        if (!playing && !paused)
+        {
+            StopTimers();
+            visualization?.Reset();
+        }
+    }
+
+    private void LogPlaybackState(string label)
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "GenshinMusicStudio");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "crash.log"),
+                $"[{DateTime.Now:HH:mm:ss.fff}] STATE {label}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+    }
+
     private void UpdateControls()
     {
         var playing = App.Player.IsPlaying;
@@ -744,7 +924,7 @@ public sealed partial class PlayerPage : Page
         PlayabilityText.Text = playability.RatioText;
         PlayabilityDetailText.Text = playability.DetailText;
         if (visualization is null) SetMode(waterfallMode);
-        else visualization.Initialize(RollViewport, notes, duration);
+        else InitializeVisualization(visualization);
         LogState("RenderRoll: " + Path.GetFileName(path));
         if (preservePlayback && (App.Player.IsPlaying || App.Player.IsPaused))
         {
@@ -762,8 +942,7 @@ public sealed partial class PlayerPage : Page
         visualization = mode;
         WaterfallModeButton.IsChecked = mode == waterfallMode;
         KeyboardModeButton.IsChecked = mode == keyboardMode;
-        KeyboardModeButton.Content = keyboardMode.Name;
-        mode.Initialize(RollViewport, notes, duration);
+        InitializeVisualization(mode);
         if (notes.Count > 0)
         {
             LogState("SetMode: " + mode.Name);

@@ -52,6 +52,50 @@ public sealed class AudioInstrumentDefaultsTests
         Assert.Equal(external, resolved);
     }
 
+    [Fact]
+    public void BundledBanquetDrum_IsAvailableWithSameFourKeySamplesAsFestiveDrum()
+    {
+        var repoRoot = FindRepoRoot();
+        var instrumentsRoot = Path.Combine(
+            repoRoot,
+            "GenshinMusicStudio.WinUI",
+            "Assets",
+            "Instruments");
+        var festive = Path.Combine(instrumentsRoot, "DunDun");
+        var banquet = Path.Combine(instrumentsRoot, "BanquetDrum");
+
+        foreach (var folder in new[] { festive, banquet })
+        {
+            Assert.True(Directory.Exists(folder), folder);
+            var meta = File.ReadAllText(Path.Combine(folder, "meta.json"));
+            Assert.Contains("\"shape\": \"genshin-1x4\"", meta);
+            Assert.True(File.Exists(Path.Combine(folder, "0.mp3")));
+            Assert.True(File.Exists(Path.Combine(folder, "1.mp3")));
+        }
+
+        // 绮筵之鼓与荒泷·盛世豪鼓同音，直接使用同一套咔/咚采样。
+        Assert.Equal(
+            File.ReadAllBytes(Path.Combine(festive, "0.mp3")),
+            File.ReadAllBytes(Path.Combine(banquet, "0.mp3")));
+        Assert.Equal(
+            File.ReadAllBytes(Path.Combine(festive, "1.mp3")),
+            File.ReadAllBytes(Path.Combine(banquet, "1.mp3")));
+    }
+
+    private static string FindRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "GenshinMusicStudio.WinUI")))
+            {
+                return directory.FullName;
+            }
+            directory = directory.Parent;
+        }
+        throw new InvalidOperationException("Repository root not found.");
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         public TemporaryDirectory()

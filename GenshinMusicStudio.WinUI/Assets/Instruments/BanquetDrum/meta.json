@@ -1,0 +1,9 @@
+{
+  "displayName": "Banquet Drum",
+  "family": "percussive",
+  "midiName": "synth drum",
+  "fill": "#F99C55",
+  "clickColor": "#f5a262",
+  "shape": "genshin-1x4",
+  "notes": "drums-4"
+}

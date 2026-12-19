@@ -67,6 +67,11 @@
                         <FontIcon Glyph="&#xE768;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="编辑" Tag="editor">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE70F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="演奏" Tag="perform">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE7F6;" />

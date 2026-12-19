@@ -52,6 +52,27 @@ public sealed class MidiPlayabilityTests
     }
 
     [Fact]
+    public void AnalyzeDirect_DoesNotCountOctaveFoldedPitches()
+    {
+        var result = MidiPlayabilityCalculator.AnalyzeDirect(
+            new[] { 36, 48, 61, 84, 88, 100 });
+
+        Assert.Equal(6, result.TotalNotes);
+        Assert.Equal(1, result.LyrePitchNotes);
+        Assert.Equal(5, result.NonLyrePitchNotes);
+        Assert.Equal("16.7%", result.RatioText);
+    }
+
+    [Fact]
+    public void AnalyzeDirect_StillRejectsChromaticPitchesInsideTheRange()
+    {
+        Assert.False(MidiPlayabilityCalculator.IsDirectLyrePitch(49));
+        Assert.False(MidiPlayabilityCalculator.IsDirectLyrePitch(61));
+        Assert.True(MidiPlayabilityCalculator.IsDirectLyrePitch(48));
+        Assert.True(MidiPlayabilityCalculator.IsDirectLyrePitch(83));
+    }
+
+    [Fact]
     public void LyrePitches_MatchesTheTwentyOneKeyScale()
     {
         Assert.Equal(21, MidiPlayabilityCalculator.LyrePitches.Count);

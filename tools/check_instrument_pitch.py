@@ -40,7 +40,7 @@ UNPITCHED_CHORDS = {
     "Ukulele": {0, 1, 2, 3, 4, 5, 6},
     "LingeringEuphonia": {0, 1, 2, 3, 4, 5},
 }
-UNPITCHED_INSTRUMENTS = {"DjemDjemDrum", "DunDun"}
+UNPITCHED_INSTRUMENTS = {"DjemDjemDrum", "DunDun", "BanquetDrum"}
 
 # Upstream's Vintage Lyre is a chromatic instrument: its samples are tuned a
 # semitone below the natural note name the preset assigns to the slot.

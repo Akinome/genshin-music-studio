@@ -20,11 +20,21 @@ This project uses or references the following open-source projects and assets.
 
 - Project: genshin.music (Specy)
 - License: MIT
-- Usage: The Genshin instrument samples under `GenshinMusicStudio.WinUI/Assets/Instruments/`
-  (per-key game audio captures and `meta.json` voicing configs) come from this project, and its
-  key layout, approach-ring playback visualization, and sustain/release audio behavior are used
-  as a design reference.
+- Usage: The melodic instrument samples and `meta.json` voicing configs under
+  `GenshinMusicStudio.WinUI/Assets/Instruments/` come from this project, and its key layout,
+  approach-ring playback visualization, and sustain/release audio behavior are used as a
+  design reference.
 - Upstream: https://github.com/Specy/genshin-music
+
+## Genshin Impact Instrument SoundFonts
+
+- Project: Genshin Impact Instrument SoundFonts (StarryCosmosPiano)
+- Usage: The corrected drum samples for `DunDun` (荒泷·盛世豪鼓), `BanquetDrum`
+  (绮筵之鼓, which shares the same 咔/咚 drum voice as 荒泷·盛世豪鼓), and
+  `DjemDjemDrum` (聚聚鼓) under `GenshinMusicStudio.WinUI/Assets/Instruments/` were converted
+  from the original game-audio SoundFonts. The original game audio belongs to
+  HoYoverse / miHoYo.
+- Upstream: https://github.com/StarryCosmosPiano/Genshin-Impact-Instrument-SoundFont
 
 ## NAudio
 

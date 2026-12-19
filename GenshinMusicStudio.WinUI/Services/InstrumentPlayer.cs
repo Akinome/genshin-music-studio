@@ -93,6 +93,36 @@ public sealed class InstrumentPlayer : IDisposable
         Parallel.ForEach(files, file =>
         {
             var name = Path.GetFileNameWithoutExtension(file);
+            if (newLayout.IsDrumKit)
+            {
+                // Drum samples are numbered files (0.mp3 .. 7.mp3), not MIDI
+                // pitches. The layout maps each key index to its sample file,
+                // because the 4-key kit mirrors two samples across A/L and S/K.
+                if (!int.TryParse(name, out var drumFile)) return;
+                var keys = new List<int>();
+                for (var keyIndex = 0; keyIndex < newLayout.KeyCount; keyIndex++)
+                {
+                    if (newLayout.DrumSampleIndexes[keyIndex] == drumFile)
+                    {
+                        keys.Add(keyIndex);
+                    }
+                }
+                if (keys.Count == 0) return;
+                try
+                {
+                    var buffer = LoadSampleBuffer(file);
+                    foreach (var keyIndex in keys)
+                    {
+                        decoded[keyIndex] = buffer;
+                    }
+                }
+                catch
+                {
+                    // A broken sample should not break the whole instrument.
+                }
+                return;
+            }
+
             var key = newLayout.ByMidiName
                 ? newLayout.KeyIndexForPitch(int.TryParse(name.TrimStart('m', 'M'), out var midi) ? midi : -1)
                 : int.TryParse(name, out var button) && button >= 0 && button < newLayout.KeyCount
@@ -145,6 +175,7 @@ public sealed class InstrumentPlayer : IDisposable
     {
         lock (gate)
         {
+            if (!layout.IsPlayablePitch(pitch)) return;
             var keyIndex = layout.KeyIndexForPitch(pitch);
             if (mixer is null || !samples.TryGetValue(keyIndex, out var buffer)) return;
             var source = new CachedSampleSource(buffer) { Gain = (float)Math.Clamp(gain, 0.05, 1.0) };
@@ -163,6 +194,7 @@ public sealed class InstrumentPlayer : IDisposable
     {
         lock (gate)
         {
+            if (!layout.IsPlayablePitch(pitch)) return;
             if (releaseSeconds <= 0) return;
             var keyIndex = layout.KeyIndexForPitch(pitch);
             if (!activeVoices.TryGetValue(keyIndex, out var voices)) return;

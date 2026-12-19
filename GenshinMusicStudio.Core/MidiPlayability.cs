@@ -59,20 +59,43 @@ public static class MidiPlayabilityCalculator
     public static bool IsLyrePitch(int pitch) => TryMapToLyrePitch(pitch, out _);
 
     /// <summary>
+    /// Returns true only when the original pitch is already one of the
+    /// 21 lyre keys. Unlike <see cref="IsLyrePitch"/>, this does not fold
+    /// pitches from other octaves into range.
+    /// </summary>
+    public static bool IsDirectLyrePitch(int pitch)
+        => pitch >= Key21Layout.LowPitch
+           && pitch <= Key21Layout.HighPitch
+           && LyrePitches.Contains(pitch);
+
+    /// <summary>
     /// 按音符音高统计 21 键可播率。
     /// </summary>
     /// <param name="pitches">MIDI 文件的音符音高序列。</param>
     /// <returns>可播率统计结果。</returns>
     public static MidiPlayability Analyze(IEnumerable<int> pitches)
+        => Analyze(pitches, IsLyrePitch);
+
+    /// <summary>
+    /// Counts only notes already inside the 21-key range, without octave
+    /// folding. This is the playability shown by the editor.
+    /// </summary>
+    public static MidiPlayability AnalyzeDirect(IEnumerable<int> pitches)
+        => Analyze(pitches, IsDirectLyrePitch);
+
+    private static MidiPlayability Analyze(
+        IEnumerable<int> pitches,
+        Func<int, bool> isPlayable)
     {
         ArgumentNullException.ThrowIfNull(pitches);
+        ArgumentNullException.ThrowIfNull(isPlayable);
 
         var total = 0;
         var mapped = 0;
         foreach (var pitch in pitches)
         {
             total++;
-            if (IsLyrePitch(pitch)) mapped++;
+            if (isPlayable(pitch)) mapped++;
         }
 
         return new MidiPlayability(total, mapped);

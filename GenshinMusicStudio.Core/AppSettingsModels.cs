@@ -38,6 +38,9 @@ public sealed class AppSettingsData
 
     /// <summary>True when in-game playback pauses once the instrument UI disappears.</summary>
     [JsonPropertyName("play_in_game_guard")] public bool? PlayInGameGuard { get; set; }
+
+    /// <summary>True when out-of-range notes are folded onto the nearest key during playback.</summary>
+    [JsonPropertyName("auto_fold")] public bool? AutoFold { get; set; }
 }
 
 /// <summary>One folder shown in the user's sheet library.</summary>

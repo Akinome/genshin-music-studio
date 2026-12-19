@@ -5,7 +5,12 @@ namespace GenshinMusicStudio_WinUI.Services;
 public interface IMidiVisualization
 {
     string Name { get; }
-    void Initialize(Grid viewport, IReadOnlyList<MidiPlayer.MidiNote> notes, double duration);
+    void Initialize(
+        Grid viewport,
+        IReadOnlyList<MidiPlayer.MidiNote> notes,
+        double duration,
+        IReadOnlyList<bool>? playable = null,
+        Func<int, bool>? pitchPlayable = null);
     void Update(double position);
     void Reset();
     void RenderIdle() { }

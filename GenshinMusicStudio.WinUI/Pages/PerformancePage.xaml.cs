@@ -60,7 +60,8 @@ public sealed partial class PerformancePage : Page
     private static readonly Dictionary<string, string> InstrumentNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Lyre"] = "风物之诗琴",
-        ["DunDun"] = "豪鼓",
+        ["DunDun"] = "荒泷·盛世豪鼓",
+        ["BanquetDrum"] = "绮筵之鼓",
         ["Zither"] = "镜花之琴",
         ["Old-Zither"] = "镜花之琴(旧版)",
         ["DjemDjemDrum"] = "聚聚鼓",
@@ -105,6 +106,16 @@ public sealed partial class PerformancePage : Page
             }
         }
         AudioBox.SelectionChanged += AudioBox_SelectionChanged;
+        UpdateHintText();
+    }
+
+    private void UpdateHintText()
+    {
+        HintText.Text = IsDrumLayout()
+            ? App.Instruments.Layout.DrumPadCount == 1
+                ? "点击琴键或使用电脑键盘弹奏：A/L 咔，S/K 咚（A、S、K、L 一排四键）。"
+                : "点击琴键或使用电脑键盘弹奏：左组 Q/W/A/S，右组 I/O/K/L。"
+            : "点击琴键或使用电脑键盘弹奏（QWERTYU / ASDFGHJ / ZXCVBNM）。";
     }
 
     private async void AudioBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -146,6 +157,7 @@ public sealed partial class PerformancePage : Page
         var settings = AppSettings.Load();
         settings.AudioInstrument = folder;
         AppSettings.Save(settings);
+        UpdateHintText();
     }
 
     private static void ResumeAfterInstrumentChange(PlaybackContinuation continuation)
@@ -235,17 +247,57 @@ public sealed partial class PerformancePage : Page
     }
 
     private static readonly string[] KeyboardRows = { "QWERTYU", "ASDFGHJ", "ZXCVBNM" };
+    private static readonly Dictionary<char, int> DrumKeyIndexes = new()
+    {
+        ['A'] = 0,
+        ['S'] = 1,
+        ['K'] = 2,
+        ['L'] = 3,
+        ['Q'] = 4,
+        ['W'] = 5,
+        ['I'] = 6,
+        ['O'] = 7,
+    };
 
-    private static int PhysicalKeyToIndex(Windows.System.VirtualKey key)
+    private int PhysicalKeyToIndex(Windows.System.VirtualKey key)
     {
         var letter = key.ToString();
         if (letter.Length != 1) return -1;
+        if (IsDrumLayout())
+        {
+            if (App.Instruments.Layout.DrumPadCount == 1)
+            {
+                return char.ToUpperInvariant(letter[0]) switch
+                {
+                    'A' => 0,
+                    'S' => 1,
+                    'K' => 2,
+                    'L' => 3,
+                    _ => -1,
+                };
+            }
+            return DrumKeyIndexes.TryGetValue(char.ToUpperInvariant(letter[0]), out var drumIndex)
+                ? drumIndex
+                : -1;
+        }
         for (var row = 0; row < KeyboardRows.Length; row++)
         {
             var column = KeyboardRows[row].IndexOf(letter, StringComparison.OrdinalIgnoreCase);
             if (column >= 0) return row * 7 + column;
         }
         return -1;
+    }
+
+    private bool IsDrumLayout()
+    {
+        try
+        {
+            return App.Instruments.Layout.IsDrumKit;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task ShowMessageAsync(string title, string message)

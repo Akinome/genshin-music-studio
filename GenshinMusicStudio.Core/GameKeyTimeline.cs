@@ -14,8 +14,11 @@ public static class GameKeyTimeline
     /// 为同键交叠音符补发重触发松开，并丢弃旧按住对应的过期松开事件。
     /// </summary>
     /// <param name="events">播放列表中的原始音符事件。</param>
+    /// <param name="layout">当前乐器布局；为 null 时按 21 键风物之诗琴处理。</param>
     /// <returns>按时间稳定排序、且同键按下和松开交替正确的事件流。</returns>
-    public static List<MidiPlaybackEvent> Normalize(IReadOnlyList<MidiPlaybackEvent> events)
+    public static List<MidiPlaybackEvent> Normalize(
+        IReadOnlyList<MidiPlaybackEvent> events,
+        InstrumentLayout? layout = null)
     {
         ArgumentNullException.ThrowIfNull(events);
 
@@ -28,7 +31,7 @@ public static class GameKeyTimeline
 
         foreach (var item in sorted)
         {
-            var key = GameKeyForPitch(item.Pitch);
+            var key = GameKeyForPitch(item.Pitch, layout);
             if (key is null) continue;
 
             activeCounts.TryGetValue(key.Value, out var activeCount);
@@ -76,7 +79,7 @@ public static class GameKeyTimeline
         for (var index = 0; index < result.Count; index++)
         {
             var item = result[index];
-            var key = GameKeyForPitch(item.Pitch);
+            var key = GameKeyForPitch(item.Pitch, layout);
             if (key is null) continue;
 
             if (item.IsOn)
@@ -108,7 +111,7 @@ public static class GameKeyTimeline
         for (var index = 0; index < result.Count; index++)
         {
             var item = result[index];
-            var key = GameKeyForPitch(item.Pitch);
+            var key = GameKeyForPitch(item.Pitch, layout);
             if (key is null) continue;
 
             if (item.IsOn)
@@ -128,9 +131,12 @@ public static class GameKeyTimeline
         return result.OrderBy(item => item.Time).ToList();
     }
 
-    private static char? GameKeyForPitch(int pitch)
+    private static char? GameKeyForPitch(int pitch, InstrumentLayout? layout)
     {
-        var label = Key21Layout.PhysicalKeyForPitch(pitch);
+        // Strict: an out-of-range pitch is dropped, never folded onto a nearby key.
+        var label = layout is null
+            ? Key21Layout.IsPlayablePitch(pitch) ? Key21Layout.PhysicalKeyForPitch(pitch) : string.Empty
+            : layout.GameKeyForPitch(pitch);
         return string.IsNullOrEmpty(label) ? null : label[0];
     }
 }

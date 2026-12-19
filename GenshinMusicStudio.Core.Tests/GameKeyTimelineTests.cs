@@ -171,6 +171,64 @@ public sealed class GameKeyTimelineTests
         Assert.Throws<ArgumentNullException>(() => GameKeyTimeline.Normalize(null!));
     }
 
+    [Fact]
+    public void Normalize_WithFourteenKeyLayout_KeepsLowOctaveOnHomeRow()
+    {
+        // genshin-2x7: C3-B4 (48-71), low octave -> A row, high octave -> Q row.
+        var layout = InstrumentLayout.FromShape("genshin-2x7", false);
+        var events = new[]
+        {
+            On(0.0, 48),   // C3 -> A
+            On(0.1, 60),   // C4 -> Q
+            Off(0.2, 48),
+            Off(0.3, 60),
+        };
+
+        var result = GameKeyTimeline.Normalize(events, layout);
+
+        // Both notes must survive; no collapse into a single key.
+        Assert.Equal(events, result);
+    }
+
+    [Theory]
+    [InlineData(72)]   // C5 above the horn range
+    [InlineData(36)]   // C2 below the horn range
+    public void Normalize_WithFourteenKeyLayout_DropsOutOfRangePitch(int pitch)
+    {
+        var layout = InstrumentLayout.FromShape("genshin-2x7", false);
+
+        var result = GameKeyTimeline.Normalize(new[] { On(0.0, pitch) }, layout);
+
+        Assert.Empty(result);
+    }
+
+    [Theory]
+    [InlineData(36)]
+    [InlineData(84)]
+    public void Normalize_DefaultLyre_DropsOutOfRangePitch(int pitch)
+    {
+        var result = GameKeyTimeline.Normalize(new[] { On(0.0, pitch) });
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public void Normalize_WithDrumLayout_UsesTheFourByTwoGrid()
+    {
+        var layout = InstrumentLayout.FromShape("genshin-2x4", true);
+        var events = new[]
+        {
+            On(0.0, 60),   // low row, first column -> A
+            On(0.1, 72),   // high row, first column -> Q
+            Off(0.2, 60),
+            Off(0.3, 72),
+        };
+
+        var result = GameKeyTimeline.Normalize(events, layout);
+
+        Assert.Equal(events, result);
+    }
+
     private static MidiPlaybackEvent On(double time, int pitch) =>
         new(time, true, pitch, 96);
 

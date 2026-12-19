@@ -24,10 +24,18 @@ public sealed class WaterfallVisualization : IMidiVisualization
     private static readonly Windows.UI.Color BlackKeyFill = Windows.UI.Color.FromArgb(255, 8, 8, 10);
     private static readonly Windows.UI.Color BlackKeyBorder = Windows.UI.Color.FromArgb(255, 0, 0, 0);
     private static readonly Windows.UI.Color BlackKeyText = Windows.UI.Color.FromArgb(255, 236, 146, 46);
+    private static readonly Windows.UI.Color PlayableNoteColor = Windows.UI.Color.FromArgb(255, 86, 156, 255);
+    private static readonly Windows.UI.Color UnplayableNoteColor = Windows.UI.Color.FromArgb(255, 200, 120, 70);
+    private static readonly Windows.UI.Color PlayableLaneColor = Windows.UI.Color.FromArgb(255, 34, 36, 44);
+    private static readonly Windows.UI.Color UnplayableLaneColor = Windows.UI.Color.FromArgb(255, 24, 25, 31);
 
     private static readonly string[] NoteNames = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
     private IReadOnlyList<MidiPlayer.MidiNote> notes = Array.Empty<MidiPlayer.MidiNote>();
+    private IReadOnlyList<bool> playableNotes = Array.Empty<bool>();
+    private readonly HashSet<int> playablePitches = new();
+    private bool hasPlayabilityInfo;
+    private Func<int, bool>? pitchPlayable;
     private readonly List<WaterfallNoteTiming> noteTimings = new();
     private readonly Dictionary<int, List<MidiPlayer.MidiNote>> notesByPitch = new();
     private readonly Dictionary<int, Rectangle> keyRects = new();
@@ -53,15 +61,34 @@ public sealed class WaterfallVisualization : IMidiVisualization
     private double lastPosition;
     private Brush? normalNoteBrush;
     private Brush? activeNoteBrush;
+    private Brush? unplayableNoteBrush;
     private bool dragging;
     private double dragStartX;
     private double dragStartPanX;
 
     public string Name => "瀑布流";
 
-    public void Initialize(Grid owner, IReadOnlyList<MidiPlayer.MidiNote> notes, double duration)
+    public void Initialize(
+        Grid owner,
+        IReadOnlyList<MidiPlayer.MidiNote> notes,
+        double duration,
+        IReadOnlyList<bool>? playable = null,
+        Func<int, bool>? pitchPlayable = null)
     {
         this.notes = notes;
+        this.pitchPlayable = pitchPlayable;
+        hasPlayabilityInfo = playable is not null && playable.Count == notes.Count;
+        playableNotes = hasPlayabilityInfo
+            ? playable!
+            : Array.Empty<bool>();
+        playablePitches.Clear();
+        if (hasPlayabilityInfo)
+        {
+            for (var index = 0; index < notes.Count; index++)
+            {
+                if (playableNotes[index]) playablePitches.Add(notes[index].Pitch);
+            }
+        }
         this.duration = duration;
         viewport = owner;
         lastPosition = 0;
@@ -251,21 +278,22 @@ public sealed class WaterfallVisualization : IMidiVisualization
             activeNotes.Remove(index);
         }
 
-        normalNoteBrush ??= (Brush)Application.Current.Resources["AccentBlueBrush"];
+        normalNoteBrush ??= new SolidColorBrush(PlayableNoteColor);
         activeNoteBrush ??= new SolidColorBrush(Microsoft.UI.Colors.White);
+        unplayableNoteBrush ??= new SolidColorBrush(UnplayableNoteColor);
 
         foreach (var index in change.Added)
         {
             if (index < 0 || index >= notes.Count) continue;
             var note = notes[index];
+            var playable = IsNotePlayable(index);
             var rect = new Rectangle
             {
                 Width = Math.Max(3, LaneWidth(note.Pitch) - 3),
                 Height = Math.Max(6, (note.End - note.Start) * PixelsPerSecond),
                 RadiusX = 3,
                 RadiusY = 3,
-                Fill = normalNoteBrush,
-                Opacity = 0.88,
+                Fill = playable ? normalNoteBrush : unplayableNoteBrush,
                 Tag = note,
             };
             Canvas.SetLeft(rect, noteLeft + PitchToX(note.Pitch) + 1.5);
@@ -285,7 +313,8 @@ public sealed class WaterfallVisualization : IMidiVisualization
             }
             noteTransform.Y = SnapToPhysicalPixel(top, rasterizationScale);
 
-            var isActive = baseTime >= note.Start - 0.02 && baseTime <= note.End;
+            var playable = IsNotePlayable(index);
+            var isActive = playable && baseTime >= note.Start - 0.02 && baseTime <= note.End;
             if (isActive == activeNotes.Contains(index)) continue;
             if (isActive)
             {
@@ -295,10 +324,21 @@ public sealed class WaterfallVisualization : IMidiVisualization
             {
                 activeNotes.Remove(index);
             }
-            rect.Fill = isActive ? activeNoteBrush : normalNoteBrush;
+            rect.Fill = isActive
+                ? activeNoteBrush
+                : playable ? normalNoteBrush : unplayableNoteBrush;
         }
 
         SyncKeybedPan();
+    }
+
+    private bool IsNotePlayable(int index)
+        => !hasPlayabilityInfo || playableNotes[index];
+
+    private bool IsPitchPlayable(int pitch)
+    {
+        if (pitchPlayable is not null) return pitchPlayable(pitch);
+        return hasPlayabilityInfo && playablePitches.Contains(pitch);
     }
 
     /// <summary>
@@ -316,6 +356,21 @@ public sealed class WaterfallVisualization : IMidiVisualization
         laneCanvas.Width = canvasWidth;
         laneCanvas.Height = canvasHeight;
         laneCanvas.Children.Clear();
+
+        var playableLaneBrush = new SolidColorBrush(PlayableLaneColor);
+        var unplayableLaneBrush = new SolidColorBrush(UnplayableLaneColor);
+        for (var pitch = (int)minPitch; pitch <= (int)maxPitch; pitch++)
+        {
+            var background = new Rectangle
+            {
+                Width = LaneWidth(pitch),
+                Height = canvasHeight,
+                Fill = IsPitchPlayable(pitch) ? playableLaneBrush : unplayableLaneBrush,
+            };
+            Canvas.SetLeft(background, PitchToX(pitch));
+            Canvas.SetTop(background, 0);
+            laneCanvas.Children.Add(background);
+        }
 
         var laneBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128));
         var landmarkBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(52, 128, 128, 128));
@@ -475,6 +530,7 @@ public sealed class WaterfallVisualization : IMidiVisualization
     {
         foreach (var pitch in keyRects.Keys)
         {
+            if (hasPlayabilityInfo && !IsPitchPlayable(pitch)) continue;
             var pressed = false;
             if (notesByPitch.TryGetValue(pitch, out var list))
             {
@@ -500,7 +556,7 @@ public sealed class WaterfallVisualization : IMidiVisualization
         }
     }
 
-    private static void ApplyKeyVisual(int pitch, Rectangle key, bool pressed)
+    private void ApplyKeyVisual(int pitch, Rectangle key, bool pressed)
     {
         var sharp = IsSharp(pitch);
         // Use the Windows accent colour so the highlight matches the accent

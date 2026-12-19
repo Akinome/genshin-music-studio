@@ -78,6 +78,7 @@ public partial class App : Application
             var settings = AppSettings.Load();
             GameKeys.BackgroundMode = settings.PlayInGameBackground ?? false;
             Player.PlayInGame = settings.PlayInGame ?? false;
+            Player.AutoFold = settings.AutoFold ?? false;
             Player.GameOutput = GameKeys;
             InputGuard.Enabled = settings.PlayInGameGuard ?? false;
         }

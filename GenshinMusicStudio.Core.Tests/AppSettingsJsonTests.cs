@@ -23,6 +23,7 @@ public sealed class AppSettingsJsonTests
             PlayInGameBackground = true,
             SearchDefaultYuanQin = true,
             PlayInGameGuard = true,
+            AutoFold = true,
         };
 
         var json = AppSettingsJson.Serialize(settings);
@@ -30,6 +31,7 @@ public sealed class AppSettingsJsonTests
 
         Assert.Contains("\"playable_dir\":\"playable\"", json);
         Assert.Contains("\"play_in_game_guard\":true", json);
+        Assert.Contains("\"auto_fold\":true", json);
         Assert.Equal(settings.PlayableDir, restored.PlayableDir);
         Assert.Equal(settings.BackupDir, restored.BackupDir);
         Assert.Equal(settings.OutputDir, restored.OutputDir);
@@ -41,6 +43,7 @@ public sealed class AppSettingsJsonTests
         Assert.True(restored.PlayInGameBackground);
         Assert.True(restored.SearchDefaultYuanQin);
         Assert.True(restored.PlayInGameGuard);
+        Assert.True(restored.AutoFold);
     }
 
     [Theory]

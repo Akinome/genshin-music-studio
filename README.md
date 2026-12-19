@@ -18,6 +18,23 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Akinome/genshin-music-studio" alt="License"></a>
 </p>
 
+## 快速开始：exe 在哪里
+
+源码仓库不提交编译产物。第一次使用请在仓库根目录执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+构建完成后直接运行：
+
+```text
+release\GenshinMusicStudio-win-x64\GenshinMusicStudio.WinUI.exe
+```
+
+也可以双击根目录的 `启动软件.cmd`；如果还没有发布目录，它会自动构建后再启动。
+构建脚本还会生成 `release\GenshinMusicStudio-win-x64.zip`，这就是发布包。
+
 ## 功能概览
 
 Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
@@ -34,7 +51,7 @@ Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
 - 管理谱库目录：添加、删除、设为默认谱库，并把 MIDI 迁移到新位置
 - 在环境页查看各模型安装状态，并按模型组选择性安装
 - 应用内播放：独立播放页，瀑布流和 21 键键盘两种可视化模式
-- 21 键键盘模式使用原神游戏采样的 12 种乐器发声，键位随演奏点亮
+- 21 键键盘模式使用原神游戏采样的 13 种乐器发声，键位随演奏点亮
 - 播放页查看 MIDI 在 21 键风物之诗琴上的可播率
 
 > AI 扒谱结果取决于音频质量、混音复杂度、模型和参数。项目不承诺所有歌曲都能 100% 还原。
@@ -118,11 +135,15 @@ Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
 - **瀑布流模式**：音符按原神琴音域折叠后从上往下落，底部判定线，正在演奏的音符高亮
 - **21 键键盘模式**：原神风物之诗琴的 3×7 圆形键布局，音符接近时接近环缩向键位，到达时键位点亮并按下
 - **21 键可播率**：按 BetterGenshinImpact 默认映射口径统计；先按八度折叠到 C3–B5，再判断是否精确命中 21 个琴键音高，显示为 `87.3%（156 / 178 个音符）`
-- **12 种原神乐器采样**：风物之诗琴、镜花之琴、镜花之琴(旧版)、老旧的诗琴、悠可琴、跃律琴、谐律键琴、余音、晚风圆号、沃雅妮莎、豪鼓、聚聚鼓——每个键位对应游戏解包的真实音频采样，多音自然混音
+- **13 种原神乐器采样**：风物之诗琴、镜花之琴、镜花之琴(旧版)、老旧的诗琴、悠可琴、跃律琴、谐律键琴、余音、晚风圆号、沃雅妮莎、荒泷·盛世豪鼓、绮筵之鼓、聚聚鼓——每个键位对应原神游戏原音采样，多音自然混音
 - 音量与音符力度实时可调，音频选择随应用记住
 
-播放引擎为 NAudio 采样混音（MIT 协议），无额外下载。乐器采样与发声配置来自
-[genshin.music](https://github.com/Specy/genshin-music) 项目。
+播放引擎为 NAudio 采样混音（MIT 协议），无额外下载。旋律乐器采样与发声配置来自
+[genshin.music](https://github.com/Specy/genshin-music) 项目；荒泷·盛世豪鼓与绮筵之鼓同音，
+两者均为 A/L 咔、S/K 咚 的四键布局，并作为两个独立乐器选项提供；
+荒泷·盛世豪鼓与聚聚鼓的鼓声已按
+[Genshin Impact Instrument SoundFonts](https://github.com/StarryCosmosPiano/Genshin-Impact-Instrument-SoundFont)
+收录的原神游戏音频校正（游戏音频版权归米哈游所有）。
 
 ### 在原神里自动弹奏
 
@@ -207,16 +228,16 @@ uv pip install --python .venv-ai\Scripts\python.exe piano_transcription_inferenc
 - .NET 8 SDK
 - Python 3.11 与 uv，用于高级模型
 
-构建 WinUI：
+构建可运行发布目录：
 
 ```powershell
-dotnet build GenshinMusicStudio.WinUI\GenshinMusicStudio.WinUI.csproj -c Debug
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SkipTests
 ```
 
-启动：
+构建并启动：
 
 ```powershell
-dotnet run --project GenshinMusicStudio.WinUI\GenshinMusicStudio.WinUI.csproj -c Debug
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Run
 ```
 
 生成自包含发布包：
@@ -341,15 +362,20 @@ $env:GENSHIN_BACKUP_DIR = "D:\Music\不可播备份"
 ## 项目结构
 
 ```text
-GenshinMusicStudio.WinUI/   WinUI 3 原生应用
-GenshinMusicStudio.Core/    可测试的 MIDI、布局、编曲与设置逻辑
-GenshinMusicStudio.Core.Tests/  xUnit 单元测试与覆盖场景
-backend/                    Python 后端、模型调用与转换流水线
-tools/                      批量处理、诊断和图标生成工具
-scripts/                    启动和 AI 环境安装脚本
-samples/                    示例 MIDI
-packaging/                  Release 打包脚本
-docs/images/                README 截图
+根目录\
+├── build.ps1                   本地构建、测试和生成 release
+├── start.ps1                   启动 release 中的 exe，缺失时自动构建
+├── 启动软件.cmd                双击启动入口
+├── GenshinMusicStudio.WinUI/   WinUI 3 原生应用
+├── GenshinMusicStudio.Core/    可测试的 MIDI、布局、编曲与设置逻辑
+├── GenshinMusicStudio.Core.Tests/  xUnit 单元测试与覆盖场景
+├── backend/                    Python 后端、模型调用与转换流水线
+├── tools/                      批量处理、诊断、原型和图标生成工具
+├── scripts/                    开发和 AI 环境安装脚本
+├── samples/                    示例 MIDI
+├── packaging/                  Release 打包脚本
+├── docs/images/                README 截图
+└── release/                    构建生成的 exe、依赖和 zip（不提交到 Git）
 ```
 
 ## 已知限制

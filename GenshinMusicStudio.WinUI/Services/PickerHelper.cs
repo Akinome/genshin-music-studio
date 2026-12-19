@@ -14,14 +14,57 @@ public static class PickerHelper
     private const uint FosForceFileSystem = 0x00000040;
     private const uint FosFileMustExist = 0x00001000;
     private const uint FosPathMustExist = 0x00000800;
+    private const uint FosOverwritePrompt = 0x00000002;
+    private const uint OfnOverwritePrompt = 0x00000002;
+    private const uint OfnNoChangeDir = 0x00000008;
+    private const uint OfnHideReadOnly = 0x00000004;
+    private const uint OfnPathMustExist = 0x00000800;
+    private const uint OfnExplorer = 0x00080000;
+    private const uint OfnEnableSizing = 0x00800000;
     private const int SigdnFileSysPath = unchecked((int)0x80058000);
     private const int HResultCancelled = unchecked((int)0x800704C7);
+    private const int MaxPathBuffer = 32768;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ComDlgFilterSpec
     {
         [MarshalAs(UnmanagedType.LPWStr)] public string Name;
         [MarshalAs(UnmanagedType.LPWStr)] public string Spec;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct OpenFileName
+    {
+        public int StructSize;
+        public IntPtr Owner;
+        public IntPtr Instance;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? Filter;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? CustomFilter;
+        public int MaxCustomFilter;
+        public int FilterIndex;
+        public IntPtr File;
+        public int MaxFile;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? FileTitle;
+        public int MaxFileTitle;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? InitialDirectory;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? Title;
+        public uint Flags;
+        public short FileOffset;
+        public short FileExtension;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? DefaultExtension;
+        public IntPtr CustomData;
+        public IntPtr Hook;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? TemplateName;
+        public IntPtr Reserved;
+        public int ReservedValue;
+        public int FlagsEx;
     }
 
     [ComImport]
@@ -79,6 +122,57 @@ public static class PickerHelper
 
     public static Task<string?> PickFileAsync(params string[] extensions) =>
         Task.FromResult(Pick(folder: false, extensions, "选择文件"));
+
+    /// <summary>Save-as dialog that also works in an elevated process.</summary>
+    public static Task<string?> PickSaveFileAsync(string suggestedName, params string[] extensions)
+        => Task.FromResult(PickSave(suggestedName, extensions));
+
+    private static string? PickSave(string suggestedName, string[] extensions)
+    {
+        var filterPattern = extensions.Length == 0
+            ? "*.*"
+            : string.Join(";", extensions.Select(ext => "*" + (ext.StartsWith('.') ? ext : "." + ext)));
+        var file = Marshal.AllocHGlobal(MaxPathBuffer * sizeof(char));
+        try
+        {
+            var initialName = suggestedName.Length >= MaxPathBuffer
+                ? suggestedName[..(MaxPathBuffer - 1)] + '\0'
+                : suggestedName + '\0';
+            var initialChars = initialName.ToCharArray();
+            Marshal.Copy(initialChars, 0, file, initialChars.Length);
+
+            var dialog = new OpenFileName
+            {
+                StructSize = Marshal.SizeOf<OpenFileName>(),
+                Owner = App.MainWindow is null ? IntPtr.Zero : WindowNative.GetWindowHandle(App.MainWindow),
+                Filter = $"支持的文件 ({filterPattern})\0{filterPattern}\0所有文件 (*.*)\0*.*\0\0",
+                FilterIndex = 1,
+                File = file,
+                MaxFile = MaxPathBuffer,
+                Title = "另存为",
+                Flags = OfnOverwritePrompt | OfnPathMustExist | OfnNoChangeDir
+                    | OfnHideReadOnly | OfnExplorer | OfnEnableSizing,
+                DefaultExtension = extensions.Length == 0 ? null : extensions[0].TrimStart('.'),
+            };
+
+            if (GetSaveFileNameW(ref dialog)) return Marshal.PtrToStringUni(file);
+
+            var error = CommDlgExtendedError();
+            if (error == 0) return null;
+            throw new InvalidOperationException($"无法打开保存对话框（错误码 0x{error:X}）。");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(file);
+        }
+    }
+
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSaveFileNameW(ref OpenFileName dialog);
+
+    [DllImport("comdlg32.dll")]
+    private static extern uint CommDlgExtendedError();
 
     private static string? Pick(bool folder, string[] extensions, string title)
     {

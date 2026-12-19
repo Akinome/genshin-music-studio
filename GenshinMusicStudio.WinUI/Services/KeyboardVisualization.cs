@@ -12,6 +12,9 @@ public sealed class KeyboardVisualization : IMidiVisualization
 {
     private const double HighlightInterval = 0.05;
     private const double ApproachSeconds = 1.0;
+    private const int DrumPadColumns = 2;
+    private const int DrumPadRows = 2;
+    private const double DrumPadGap = 48;
 
     // genshin.music palette: #fff9ef / #eae5ce keys in light, #495466 in dark.
     private static readonly Windows.UI.Color KeyFillLight = Windows.UI.Color.FromArgb(255, 255, 249, 239);
@@ -22,6 +25,7 @@ public sealed class KeyboardVisualization : IMidiVisualization
     private static readonly Windows.UI.Color KeyTextDark = Windows.UI.Color.FromArgb(255, 234, 232, 230);
 
     private IReadOnlyList<MidiPlayer.MidiNote> notes = Array.Empty<MidiPlayer.MidiNote>();
+    private IReadOnlyList<bool> playableNotes = Array.Empty<bool>();
     private double duration;
     private Canvas? keyCanvas;
     private Grid? viewport;
@@ -31,22 +35,37 @@ public sealed class KeyboardVisualization : IMidiVisualization
     private readonly HashSet<int> litKeys = new();
     private double keyWidth = 70;
     private InstrumentLayout layout = new();
+    private Brush? accentRingBrush;
+    private Brush? middleRingBrush;
     public event Action<int>? KeyPressed;
     public event Action<int>? KeyReleased;
 
-    public string Name => $"{layout.KeyCount}键键盘";
+    public string Name => DisplayNameFor(layout);
+
+    public static string DisplayNameFor(InstrumentLayout? instrumentLayout)
+        => $"{instrumentLayout?.KeyCount ?? 21}键键盘";
 
     private bool IsDarkTheme => Application.Current.RequestedTheme == ApplicationTheme.Dark;
 
-    public void Initialize(Grid owner, IReadOnlyList<MidiPlayer.MidiNote> notes, double duration)
+    public void Initialize(
+        Grid owner,
+        IReadOnlyList<MidiPlayer.MidiNote> notes,
+        double duration,
+        IReadOnlyList<bool>? playable = null,
+        Func<int, bool>? pitchPlayable = null)
     {
         this.notes = notes;
+        playableNotes = playable is not null && playable.Count == notes.Count
+            ? playable
+            : Array.Empty<bool>();
         this.duration = duration;
         viewport = owner;
         layout = App.Instruments.Layout;
         keyNotes.Clear();
-        foreach (var note in notes)
+        for (var index = 0; index < notes.Count; index++)
         {
+            if (!IsNotePlayable(index)) continue;
+            var note = notes[index];
             var key = layout.KeyIndexForPitch(note.Pitch);
             if (!keyNotes.TryGetValue(key, out var list))
             {
@@ -91,22 +110,54 @@ public sealed class KeyboardVisualization : IMidiVisualization
         if (keyCanvas is null || viewport is null) return;
         var viewportWidth = SafeWidth();
         var columns = layout.Columns;
-        // Shrink far enough that the keybed always fits: it can no longer be dragged.
-        keyWidth = Math.Clamp((viewportWidth - 32) / columns, 22, 120);
-        var keyboardWidth = keyWidth * columns;
         var viewportHeight = SafeHeight();
+        // Shrink far enough that the keybed always fits: it can no longer be dragged.
+        // The 8-key drum is two 2x2 pads (left QW/AS, right IO/KL); the 4-key
+        // drum is a single row (A S K L).
+        var drumRows = layout.IsDrumKit ? (layout.DrumPadCount > 1 ? DrumPadRows : 1) : 0;
+        var drumColumns = layout.IsDrumKit
+            ? (layout.DrumPadCount > 1 ? DrumPadColumns * 2 : layout.KeyCount)
+            : 0;
+        var gridColumns = layout.IsDrumKit ? drumColumns : columns;
+        var gridRows = layout.IsDrumKit ? drumRows : layout.Octaves;
+        keyWidth = Math.Clamp((viewportWidth - 32) / gridColumns, 22, 120);
+        var keyboardWidth = keyWidth * gridColumns
+            + (layout.IsDrumKit && layout.DrumPadCount > 1 ? DrumPadGap : 0);
         var rowHeight = Math.Min((viewportHeight - 20) / 3, keyWidth * 1.2);
         keyCanvas.Width = keyboardWidth;
-        keyCanvas.Height = rowHeight * layout.Octaves + 14;
+        keyCanvas.Height = rowHeight * gridRows + 14;
         keyCanvas.Children.Clear();
 
         var (fill, border, text) = ThemeKeys();
         for (var keyIndex = 0; keyIndex < layout.KeyCount; keyIndex++)
         {
-            var row = keyIndex / columns;
-            var column = keyIndex % columns;
+            // Key indices 0-3 hold the low hits (A S K L) and 4-7 the high hits
+            // (Q W I O). The 8-key drum draws them as two 2x2 pads; the 4-key
+            // drum draws the four low hits as one row. keyIndex itself is kept
+            // intact for MIDI mapping.
+            int row;
+            int column;
+            if (!layout.IsDrumKit)
+            {
+                row = keyIndex / columns;
+                column = keyIndex % columns;
+            }
+            else if (layout.DrumPadCount > 1)
+            {
+                row = keyIndex < 4 ? 1 : 0;
+                column = (keyIndex % 4 < 2 ? 0 : DrumPadColumns) + keyIndex % 2;
+            }
+            else
+            {
+                row = 0;
+                column = keyIndex;
+            }
             var capturedIndex = keyIndex;
             var centerX = column * keyWidth + keyWidth / 2;
+            if (layout.IsDrumKit && layout.DrumPadCount > 1 && keyIndex % 4 >= 2)
+            {
+                centerX += DrumPadGap;
+            }
             var centerY = row * rowHeight + rowHeight / 2 + 7;
             var diameter = Math.Min(keyWidth - 12, rowHeight - 10);
 
@@ -171,8 +222,8 @@ public sealed class KeyboardVisualization : IMidiVisualization
             keyCanvas.Children.Add(circle);
 
             var labelText = layout.IsDrumKit
-                ? (row == 0 ? "A" : "B") + (column + 1)
-                : Key21Layout.DegreeNames[column];
+                ? DrumKeyFor(keyIndex, layout.DrumPadCount)
+                : layout.GameKeyForPitch(layout.PitchForKeyIndex(keyIndex));
             var label = new TextBlock
             {
                 Text = labelText,
@@ -193,9 +244,41 @@ public sealed class KeyboardVisualization : IMidiVisualization
         // genshin.music approach circles: outer rows use the accent, the middle row its complement.
         if (row == 1)
         {
-            return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 232, 163, 61));
+            return middleRingBrush ??= new SolidColorBrush(
+                Windows.UI.Color.FromArgb(255, 232, 163, 61));
         }
-        return (Brush)Application.Current.Resources["AccentBlueBrush"];
+        return accentRingBrush ??= (Brush)Application.Current.Resources["AccentBlueBrush"];
+    }
+
+    private static string DrumKeyFor(int keyIndex, int padCount)
+    {
+        // Genshin's 8-key drum kit is two 2x2 pads: Q/W above A/S on the left
+        // and I/O above K/L on the right. The 4-key kit (Arataki's Great and
+        // Glorious Drum / Festive Drum) is one A S K L row. Key indices follow
+        // the low-then-high pitch order.
+        if (padCount == 1)
+        {
+            return keyIndex switch
+            {
+                0 => "A",
+                1 => "S",
+                2 => "K",
+                3 => "L",
+                _ => string.Empty,
+            };
+        }
+        return keyIndex switch
+        {
+            0 => "A",
+            1 => "S",
+            2 => "K",
+            3 => "L",
+            4 => "Q",
+            5 => "W",
+            6 => "I",
+            7 => "O",
+            _ => string.Empty,
+        };
     }
 
     private void UpdateApproach(double position)
@@ -243,6 +326,9 @@ public sealed class KeyboardVisualization : IMidiVisualization
             }
         }
     }
+
+    private bool IsNotePlayable(int index)
+        => index < 0 || index >= playableNotes.Count || playableNotes[index];
 
     private void HideAllRings()
     {

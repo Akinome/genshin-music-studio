@@ -219,6 +219,9 @@ public sealed partial class MainWindow : Window
             case "player":
                 NavFrame.Navigate(typeof(PlayerPage));
                 break;
+            case "editor":
+                NavFrame.Navigate(typeof(EditorPage));
+                break;
             case "perform":
                 NavFrame.Navigate(typeof(PerformancePage));
                 break;

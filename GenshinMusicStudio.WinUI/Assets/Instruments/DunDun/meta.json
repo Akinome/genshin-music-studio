@@ -4,6 +4,6 @@
   "midiName": "synth drum",
   "fill": "#F99C55",
   "clickColor": "#f5a262",
-  "shape": "genshin-2x4",
-  "notes": "drums-8"
+  "shape": "genshin-1x4",
+  "notes": "drums-4"
 }

@@ -15,7 +15,7 @@
 
         <StackPanel Spacing="2">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="演奏" />
-            <TextBlock Text="点击琴键或使用电脑键盘弹奏（QWERTYU / ASDFGHJ / ZXCVBNM）。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="HintText" Text="点击琴键或使用电脑键盘弹奏（QWERTYU / ASDFGHJ / ZXCVBNM）。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">

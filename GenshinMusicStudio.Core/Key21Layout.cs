@@ -41,6 +41,52 @@ public static class Key21Layout
         return pitch;
     }
 
+    /// <summary>
+    /// Returns true when the pitch is already inside the C3-B5 lyre range,
+    /// without octave folding. Chromatic notes inside the range are mapped to
+    /// their nearest diatonic key (C# -> C), matching
+    /// <see cref="PhysicalKeyForPitch"/>. The game plays the pitch for the key
+    /// it receives, so out-of-range notes must be skipped rather than folded.
+    /// </summary>
+    /// <param name="pitch">Original MIDI pitch.</param>
+    /// <returns>True for an in-range lyre pitch.</returns>
+    public static bool IsPlayablePitch(int pitch)
+        => pitch >= LowPitch && pitch <= HighPitch;
+
+    /// <summary>
+    /// Folds an arbitrary pitch onto the nearest playable lyre key. In-range
+    /// notes keep their pitch; out-of-range notes move by whole octaves so the
+    /// pitch class is preserved, then snap to the closest diatonic key when
+    /// the pitch class has no key at the range edge (e.g. C#3 -> D3).
+    /// </summary>
+    /// <param name="pitch">Original MIDI pitch.</param>
+    /// <returns>A pitch inside C3-B5.</returns>
+    public static int FoldToKey(int pitch)
+    {
+        if (IsPlayablePitch(pitch)) return pitch;
+
+        var folded = FoldPitch(pitch);
+        if (IsPlayablePitch(folded)) return folded;
+
+        var best = LowPitch;
+        var bestDistance = int.MaxValue;
+        for (var octave = 0; octave < 3; octave++)
+        {
+            for (var degree = 0; degree < DegreeSemitone.Length; degree++)
+            {
+                var candidate = LowPitch + octave * 12 + DegreeSemitone[degree];
+                if (candidate > HighPitch) break;
+                var distance = Math.Abs(candidate - folded);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = candidate;
+                }
+            }
+        }
+        return best;
+    }
+
     /// <summary>Maps a MIDI pitch to a zero-based key index.</summary>
     /// <param name="pitch">MIDI pitch to map.</param>
     /// <returns>A key index between zero and twenty.</returns>

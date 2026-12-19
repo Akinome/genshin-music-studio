@@ -1,8 +1,8 @@
 """Prototype: transcribe a Genshin lyre performance video to MIDI by watching key highlights.
 
 Usage:
-    python prototype_video2midi.py analyze VIDEO [--start S] [--end E]
-    python prototype_video2midi.py transcribe VIDEO --out OUT.mid [--start S] [--end E]
+    python tools/prototype_video2midi.py analyze VIDEO [--start S] [--end E]
+    python tools/prototype_video2midi.py transcribe VIDEO --out OUT.mid [--start S] [--end E]
 """
 import argparse
 import json

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="GenshinMusicStudio_WinUI.Pages.EditorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    NavigationCacheMode="Required"
+    mc:Ignorable="d">
+    <Grid Padding="24,18,24,24" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="200" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="编辑" />
+            <TextBlock Text="点击音符后直接拖动即可同时修改时间和音高，Ctrl+点击可多选并整组拖动；开启「新建音符」后点击空白谱面可连续添加音符，按 N 可切换。拖动音符右端改时长；空白处拖动框选，靠近视图上下左右边缘会自动滚动画布。红色播放头可直接拖动跳转，播放时拖到窗口边缘会自动滚动画布。快捷键：方向键微调，Shift+左右键改时长，Shift+上下键升降八度，Ctrl+左右加速移动，Ctrl+Z/Ctrl+Y 撤销重做，Ctrl+A 全选，Delete 删除，Ctrl+O 打开，Ctrl+S 另存为。"
+                       TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Padding="16" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FilePathBox" PlaceholderText="MIDI 文件路径" />
+                <Button Grid.Column="1" Content="打开" Click="Open_Click" />
+                <Button Grid.Column="2" x:Name="SaveButton" Content="另存为" Style="{StaticResource AccentButtonStyle}" Click="Save_Click" IsEnabled="False" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Padding="12,8" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+            <Grid RowSpacing="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="UndoButton" Content="撤销" Click="Undo_Click" IsEnabled="False" ToolTipService.ToolTip="Ctrl+Z" />
+                    <Button x:Name="RedoButton" Content="重做" Click="Redo_Click" IsEnabled="False" ToolTipService.ToolTip="Ctrl+Y" />
+                    <AppBarSeparator />
+                    <Button x:Name="DeleteButton" Content="删除选中" Click="Delete_Click" IsEnabled="False" ToolTipService.ToolTip="Delete" />
+                    <Button x:Name="SelectAllButton" Content="全选" Click="SelectAll_Click" IsEnabled="False" ToolTipService.ToolTip="Ctrl+A" />
+                    <ToggleButton x:Name="AddNoteButton" Content="新建音符" Click="AddNoteButton_Click" IsEnabled="False" ToolTipService.ToolTip="开启后点击空白谱面添加音符（N）" />
+                    <AppBarSeparator />
+                    <Button x:Name="TransposeDownButton" Content="-1" Click="TransposeDown_Click" IsEnabled="False" ToolTipService.ToolTip="选中音符降半音（未选中则全部）" />
+                    <Button x:Name="TransposeUpButton" Content="+1" Click="TransposeUp_Click" IsEnabled="False" ToolTipService.ToolTip="选中音符升半音（未选中则全部）" />
+                    <Button x:Name="OctaveDownButton" Content="-12" Click="OctaveDown_Click" IsEnabled="False" ToolTipService.ToolTip="降八度" />
+                    <Button x:Name="OctaveUpButton" Content="+12" Click="OctaveUp_Click" IsEnabled="False" ToolTipService.ToolTip="升八度" />
+                </StackPanel>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="范围" VerticalAlignment="Center" />
+                        <ComboBox x:Name="KeyLayoutBox"
+                                  Width="160"
+                                  SelectionChanged="KeyLayoutBox_SelectionChanged"
+                                  ToolTipService.ToolTip="折叠谱面的显示音域；不会自动修改音符">
+                            <ComboBoxItem Content="标准全键（88键）" Tag="full" />
+                            <ComboBoxItem Content="21键 · 风物之诗琴" Tag="lyre21" />
+                            <ComboBoxItem Content="14键 · C3–B4" Tag="diatonic14-low" />
+                            <ComboBoxItem Content="14键 · C4–B5" Tag="diatonic14-high" />
+                            <ComboBoxItem Content="8键鼓（4列）" Tag="drum8" />
+                            <ComboBoxItem Content="4键鼓 · 绮筵之鼓" Tag="drum4" />
+                        </ComboBox>
+                        <Button x:Name="FoldButton" Content="折叠到键域" Click="Fold_Click" IsEnabled="False" ToolTipService.ToolTip="把选中音符（未选中则全部）映射到当前范围的琴键" />
+                        <Button x:Name="CleanButton" Content="清理不可弹" Click="Clean_Click" IsEnabled="False" ToolTipService.ToolTip="删除不属于当前谱面范围的音符" />
+                        <Button x:Name="TrimButton" Content="删杂音" Click="Trim_Click" IsEnabled="False" ToolTipService.ToolTip="删除短于0.05秒的碎音（AI扒谱常见杂音）" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <AppBarSeparator />
+                        <TextBlock Text="缩放" VerticalAlignment="Center" ToolTipService.ToolTip="横向缩放（每秒像素）" />
+                        <Slider x:Name="ZoomSlider" Width="80" Minimum="30" Maximum="300" Value="100" VerticalAlignment="Center" ValueChanged="ZoomSlider_ValueChanged" />
+                        <AppBarSeparator />
+                        <TextBlock Text="时长" VerticalAlignment="Center" ToolTipService.ToolTip="选中音符的时长（秒）" />
+                        <NumberBox x:Name="LengthBox" Width="78" Minimum="0.05" Maximum="60" SmallChange="0.1" SpinButtonPlacementMode="Compact" VerticalAlignment="Center" IsEnabled="False" ValueChanged="LengthBox_ValueChanged" />
+                        <AppBarSeparator />
+                        <TextBlock Text="全曲" VerticalAlignment="Center" ToolTipService.ToolTip="MIDI 文件的整体时长（秒）" />
+                        <NumberBox x:Name="TotalDurationBox" Width="86" Minimum="0" Maximum="7200" SmallChange="1" SpinButtonPlacementMode="Compact" VerticalAlignment="Center" IsEnabled="False" ValueChanged="TotalDurationBox_ValueChanged" ToolTipService.ToolTip="MIDI 文件的整体时长；不能短于最后一个音符的结束时间" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="3" Padding="12,8" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="EditorPlayButton" Style="{StaticResource AccentButtonStyle}" Click="EditorPlay_Click" IsEnabled="False">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon x:Name="EditorPlayIcon" Glyph="&#xE768;" />
+                        <TextBlock x:Name="EditorPlayText" Text="试听" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="EditorStopButton" Grid.Column="1" Click="EditorStop_Click" IsEnabled="False" ToolTipService.ToolTip="停止试听并回到开头">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE100;" />
+                        <TextBlock Text="回到起点" />
+                    </StackPanel>
+                </Button>
+                <Slider x:Name="EditorPlaybackSlider"
+                        Grid.Column="2"
+                        Minimum="0"
+                        Maximum="100"
+                        StepFrequency="0.1"
+                        IsThumbToolTipEnabled="True"
+                        AutomationProperties.Name="编辑试听播放进度"
+                        AutomationProperties.HelpText="拖动滑块或谱面上的红色播放头可跳转试听位置"
+                        IsEnabled="False"
+                        ValueChanged="EditorPlaybackSlider_ValueChanged" />
+                <TextBlock x:Name="EditorPlaybackTime" Grid.Column="3" Text="0:00 / 0:00"
+                           VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="4" Padding="4" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+            <Grid x:Name="RollViewport" />
+        </Border>
+
+        <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="16">
+            <TextBlock x:Name="SelectionText" Text="未选中音符" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="StatsText" Text="" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="DirtyText" Text="" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+        </StackPanel>
+    </Grid>
+</Page>

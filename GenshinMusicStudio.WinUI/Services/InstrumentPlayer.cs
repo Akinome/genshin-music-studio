@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using NAudio;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -327,9 +326,7 @@ public sealed class InstrumentPlayer : IDisposable
 
     private static float[] LoadSampleBuffer(string file)
     {
-        using WaveStream reader = file.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
-            ? new Mp3FileReader(file)
-            : new AudioFileReader(file);
+        using WaveStream reader = new Mp3SampleReader(file);
         ISampleProvider source = reader.ToSampleProvider();
         if (reader.WaveFormat.SampleRate != TargetRate)
         {
@@ -347,6 +344,20 @@ public sealed class InstrumentPlayer : IDisposable
             collected.AddRange(buffer.AsSpan(0, read).ToArray());
         }
         return collected.ToArray();
+    }
+
+    /// <summary>
+    /// NAudio's MP3 reader is a thin wrapper around <see cref="Mp3FileReaderBase"/>
+    /// and the ACM decompressor. Building it directly keeps playback on the
+    /// lightweight Core + WinMM assemblies instead of pulling in ASIO, MIDI,
+    /// WinForms and WASAPI components that the application never uses.
+    /// </summary>
+    private sealed class Mp3SampleReader : Mp3FileReaderBase
+    {
+        public Mp3SampleReader(string fileName)
+            : base(File.OpenRead(fileName), static format => new AcmMp3FrameDecompressor(format), ownInputStream: true)
+        {
+        }
     }
 
     public void Dispose()

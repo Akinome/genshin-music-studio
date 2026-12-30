@@ -309,6 +309,8 @@ internal static class StringsEnUS
         ["ed.actWheelVDesc"] = "Scroll the score up and down",
         ["ed.actWheelH"] = "Shift + wheel",
         ["ed.actWheelHDesc"] = "Scroll left and right (horizontal touchpad scroll also works)",
+        ["ed.actMiddlePan"] = "Hold middle mouse button + drag",
+        ["ed.actMiddlePanDesc"] = "Pan the score up, down, left and right without affecting notes, selection or playhead",
         ["ed.actZoom"] = "Ctrl + wheel",
         ["ed.actZoomDesc"] = "Zoom in / out centered on the mouse position",
         ["ed.actExpand"] = "Expand Score button / F11",

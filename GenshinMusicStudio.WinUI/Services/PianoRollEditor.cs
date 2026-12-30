@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
+using PointerUpdateKind = Microsoft.UI.Input.PointerUpdateKind;
 
 namespace GenshinMusicStudio_WinUI.Services;
 
@@ -14,6 +15,7 @@ namespace GenshinMusicStudio_WinUI.Services;
 /// Static piano-roll editor: pitch on the vertical axis, time on the
 /// horizontal axis. Click selects, Ctrl+click toggles, dragging a note moves
 /// it, dragging its right edge resizes it, dragging empty space box-selects.
+/// Holding the middle mouse button drags to pan the canvas.
 /// </summary>
 public sealed class PianoRollEditor
 {
@@ -70,6 +72,9 @@ public sealed class PianoRollEditor
     private bool pointerActive;
     private bool boxSelecting;
     private bool draggingPlayhead;
+    private bool panningMiddleButton;
+    private uint panPointerId;
+    private Windows.Foundation.Point lastPanViewportPoint;
     private int dragIndex = -1;
     private double playbackPosition;
     private double? wheelZoomAnchorSeconds;
@@ -161,6 +166,8 @@ public sealed class PianoRollEditor
     public void Detach()
     {
         StopAutoScroll();
+        panningMiddleButton = false;
+        pointerActive = false;
         if (scroller is not null) scroller.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Scroller_PointerWheelChanged));
         if (canvas is not null) canvas.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Canvas_PointerWheelChanged));
         if (scroller is not null) scroller.ViewChanged -= Scroller_ViewChanged;
@@ -624,6 +631,16 @@ public sealed class PianoRollEditor
     {
         if (canvas is null || scroller is null || document is null) return;
         var point = e.GetCurrentPoint(canvas);
+        if (point.Properties.PointerUpdateKind == PointerUpdateKind.MiddleButtonPressed)
+        {
+            BeginMiddlePan(e);
+            return;
+        }
+        if (panningMiddleButton)
+        {
+            e.Handled = true;
+            return;
+        }
         if (!point.Properties.IsLeftButtonPressed) return;
         if (PointerInKeyColumn(point.Position))
         {
@@ -801,6 +818,11 @@ public sealed class PianoRollEditor
     private void Canvas_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (canvas is null || scroller is null || document is null) return;
+        if (panningMiddleButton)
+        {
+            UpdateMiddlePan(e);
+            return;
+        }
         var point = e.GetCurrentPoint(canvas).Position;
 
         if (!pointerActive)
@@ -1038,10 +1060,73 @@ public sealed class PianoRollEditor
     }
 
     private void Canvas_PointerReleased(object sender, PointerRoutedEventArgs e)
-        => FinishPointer(e, commit: true);
+    {
+        if (panningMiddleButton)
+        {
+            if (canvas is not null
+                && e.Pointer.PointerId == panPointerId
+                && e.GetCurrentPoint(canvas).Properties.PointerUpdateKind == PointerUpdateKind.MiddleButtonReleased)
+            {
+                EndMiddlePan(e, releaseCapture: true);
+            }
+            e.Handled = true;
+            return;
+        }
+        FinishPointer(e, commit: true);
+    }
 
     private void Canvas_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
-        => FinishPointer(e, commit: false);
+    {
+        if (panningMiddleButton)
+        {
+            if (e.Pointer.PointerId == panPointerId) EndMiddlePan(e, releaseCapture: false);
+            e.Handled = true;
+            return;
+        }
+        FinishPointer(e, commit: false);
+    }
+
+    private void BeginMiddlePan(PointerRoutedEventArgs e)
+    {
+        if (canvas is null || scroller is null || viewport is null) return;
+        // Do not interrupt an active left-button note drag or box selection.
+        if (panningMiddleButton || pointerActive) return;
+
+        panningMiddleButton = true;
+        panPointerId = e.Pointer.PointerId;
+        StopAutoScroll();
+        // Measure in the outer viewport so scrolling does not shift the reference point.
+        lastPanViewportPoint = e.GetCurrentPoint(viewport).Position;
+        canvas.SetCursor(Microsoft.UI.Input.InputSystemCursor.Create(
+            Microsoft.UI.Input.InputSystemCursorShape.SizeAll));
+        canvas.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void UpdateMiddlePan(PointerRoutedEventArgs e)
+    {
+        if (canvas is null || scroller is null || viewport is null) return;
+        if (e.Pointer.PointerId != panPointerId) return;
+
+        var current = e.GetCurrentPoint(viewport).Position;
+        var deltaX = current.X - lastPanViewportPoint.X;
+        var deltaY = current.Y - lastPanViewportPoint.Y;
+        var targetX = Math.Clamp(scroller.HorizontalOffset - deltaX, 0, scroller.ScrollableWidth);
+        var targetY = Math.Clamp(scroller.VerticalOffset - deltaY, 0, scroller.ScrollableHeight);
+        scroller.ChangeView(targetX, targetY, null, true);
+        lastPanViewportPoint = current;
+        e.Handled = true;
+    }
+
+    private void EndMiddlePan(PointerRoutedEventArgs e, bool releaseCapture)
+    {
+        if (!panningMiddleButton) return;
+        panningMiddleButton = false;
+        if (canvas is null) return;
+        if (releaseCapture) canvas.ReleasePointerCapture(e.Pointer);
+        UpdateHoverCursor(e.GetCurrentPoint(canvas).Position);
+        e.Handled = true;
+    }
 
     private void FinishPointer(PointerRoutedEventArgs e, bool commit)
     {

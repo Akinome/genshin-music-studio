@@ -1258,6 +1258,7 @@ public sealed partial class EditorPage : Page
             {
                 (L10n.T("ed.actWheelV"), L10n.T("ed.actWheelVDesc")),
                 (L10n.T("ed.actWheelH"), L10n.T("ed.actWheelHDesc")),
+                (L10n.T("ed.actMiddlePan"), L10n.T("ed.actMiddlePanDesc")),
                 (L10n.T("ed.actZoom"), L10n.T("ed.actZoomDesc")),
                 (L10n.T("ed.actExpand"), L10n.T("ed.actExpandDesc")),
             }));

@@ -309,6 +309,8 @@ internal static class StringsZhCN
         ["ed.actWheelVDesc"] = "上下滚动谱面",
         ["ed.actWheelH"] = "Shift + 滚轮",
         ["ed.actWheelHDesc"] = "左右滚动谱面（触控板横向滑动也可）",
+        ["ed.actMiddlePan"] = "按住鼠标中键拖动",
+        ["ed.actMiddlePanDesc"] = "上下左右平移谱面，不影响音符、选区和播放头",
         ["ed.actZoom"] = "Ctrl + 滚轮",
         ["ed.actZoomDesc"] = "以鼠标所在位置为中心放大 / 缩小谱面",
         ["ed.actExpand"] = "展开谱面按钮 / F11",

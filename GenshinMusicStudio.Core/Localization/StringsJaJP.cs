@@ -309,6 +309,8 @@ internal static class StringsJaJP
         ["ed.actWheelVDesc"] = "譜面を上下にスクロールします",
         ["ed.actWheelH"] = "Shift + ホイール",
         ["ed.actWheelHDesc"] = "譜面を左右にスクロールします（タッチパッドの横スクロールも可）",
+        ["ed.actMiddlePan"] = "中ボタンを押しながらドラッグ",
+        ["ed.actMiddlePanDesc"] = "音符・選択範囲・再生ヘッドに影響を与えずに、譜面を上下左右へ移動します",
         ["ed.actZoom"] = "Ctrl + ホイール",
         ["ed.actZoomDesc"] = "マウス位置を中心に譜面を拡大／縮小します",
         ["ed.actExpand"] = "「譜面を広げる」/ F11",

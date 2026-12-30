@@ -60,7 +60,10 @@ public sealed class KeyboardVisualization : IMidiVisualization
             : Array.Empty<bool>();
         this.duration = duration;
         viewport = owner;
-        layout = App.Instruments.Layout;
+        // Follow the actual playback instrument. App.Instruments keeps the
+        // last decoded layout after switching back to the Windows synth, so
+        // reading it here would leave drum pads on a 21-key synth view.
+        layout = App.Player.Instrument?.Layout ?? new InstrumentLayout();
         keyNotes.Clear();
         for (var index = 0; index < notes.Count; index++)
         {

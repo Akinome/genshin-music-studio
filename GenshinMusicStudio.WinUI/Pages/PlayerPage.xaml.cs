@@ -520,10 +520,6 @@ public sealed partial class PlayerPage : Page
             App.Player.SetInstrument(App.Instruments, sequence);
             App.Instruments.SetDeviceVolume(App.Player.Volume);
             if (!IsLoaded) return;
-            if (App.Instruments.Layout.IsDrumKit)
-            {
-                SetMode(keyboardMode);
-            }
             ReinitializeVisualization();
             ResumeAfterInstrumentChange(continuation);
         }

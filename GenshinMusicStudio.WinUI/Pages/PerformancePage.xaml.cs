@@ -87,8 +87,9 @@ public sealed partial class PerformancePage : Page
 
     private void UpdateHintText()
     {
-        HintText.Text = IsDrumLayout()
-            ? App.Instruments.Layout.DrumPadCount == 1
+        var layout = ActiveLayout();
+        HintText.Text = layout.IsDrumKit
+            ? layout.DrumPadCount == 1
                 ? L10n.T("perf.hintDrum4")
                 : L10n.T("perf.hintDrum8")
             : L10n.T("perf.hint21");
@@ -111,7 +112,12 @@ public sealed partial class PerformancePage : Page
         if (folder.Length == 0)
         {
             App.Player.SetInstrument(null, sequence);
+            if (IsLoaded)
+            {
+                keyboard.Initialize(KeyboardViewport, Array.Empty<MidiPlayer.MidiNote>(), 0);
+            }
             ResumeAfterInstrumentChange(continuation);
+            UpdateHintText();
             return;
         }
         try
@@ -186,8 +192,9 @@ public sealed partial class PerformancePage : Page
 
     private int PitchForKeyIndex(int keyIndex)
     {
-        return App.Instruments.Layout.KeyCount > 0
-            ? App.Instruments.Layout.PitchForKeyIndex(keyIndex)
+        var layout = ActiveLayout();
+        return layout.KeyCount > 0
+            ? layout.PitchForKeyIndex(keyIndex)
             : new InstrumentLayout().PitchForKeyIndex(keyIndex);
     }
 
@@ -244,9 +251,10 @@ public sealed partial class PerformancePage : Page
     {
         var letter = key.ToString();
         if (letter.Length != 1) return -1;
-        if (IsDrumLayout())
+        var layout = ActiveLayout();
+        if (layout.IsDrumKit)
         {
-            if (App.Instruments.Layout.DrumPadCount == 1)
+            if (layout.DrumPadCount == 1)
             {
                 return char.ToUpperInvariant(letter[0]) switch
                 {
@@ -269,17 +277,8 @@ public sealed partial class PerformancePage : Page
         return -1;
     }
 
-    private bool IsDrumLayout()
-    {
-        try
-        {
-            return App.Instruments.Layout.IsDrumKit;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    private static InstrumentLayout ActiveLayout()
+        => App.Player.Instrument?.Layout ?? new InstrumentLayout();
 
     private async Task ShowMessageAsync(string title, string message)
     {

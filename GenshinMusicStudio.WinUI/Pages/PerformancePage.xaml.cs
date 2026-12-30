@@ -98,6 +98,7 @@ public sealed partial class PerformancePage : Page
     {
         if (AudioBox.SelectedItem is not ComboBoxItem item) return;
         var folder = item.Tag?.ToString() ?? string.Empty;
+        SaveAudioInstrument(folder);
         if (SelectionMatchesPlayback(folder)) return;
         var continuation = PlaybackContinuation.Capture(
             App.Player.IsPlaying,
@@ -130,10 +131,14 @@ public sealed partial class PerformancePage : Page
             App.Player.SetInstrument(null, sequence);
             _ = ShowMessageAsync(L10n.T("common.instrumentLoadFailed"), ex.Message);
         }
+        UpdateHintText();
+    }
+
+    private static void SaveAudioInstrument(string folder)
+    {
         var settings = AppSettings.Load();
         settings.AudioInstrument = folder;
         AppSettings.Save(settings);
-        UpdateHintText();
     }
 
     private static void ResumeAfterInstrumentChange(PlaybackContinuation continuation)

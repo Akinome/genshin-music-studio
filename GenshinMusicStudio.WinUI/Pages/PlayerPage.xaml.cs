@@ -488,6 +488,11 @@ public sealed partial class PlayerPage : Page
     {
         if (AudioBox.SelectedItem is not ComboBoxItem item) return;
         var folder = item.Tag?.ToString() ?? string.Empty;
+        // Persist the choice before loading. Switching pages cancels the
+        // visual lifetime of this page, so saving after the await would lose
+        // the selection, and the Windows-synth / already-applied branches
+        // return before reaching the end of this method.
+        SaveAudioInstrument(folder);
         if (SelectionMatchesPlayback(folder)) return;
         var continuation = PlaybackContinuation.Capture(
             App.Player.IsPlaying,
@@ -534,6 +539,10 @@ public sealed partial class PlayerPage : Page
                 PlayButton.IsEnabled = true;
             }
         }
+    }
+
+    private static void SaveAudioInstrument(string folder)
+    {
         var settings = AppSettings.Load();
         settings.AudioInstrument = folder;
         AppSettings.Save(settings);

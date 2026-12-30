@@ -5,8 +5,22 @@ namespace GenshinMusicStudio_WinUI.Services;
 
 public static class NativeAudioTools
 {
+    public static string UserToolsDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GenshinMusicStudio", "tools");
+
     public static string? FindTool(string name)
     {
+        foreach (var localDirectory in new[] { UserToolsDirectory, Path.Combine(AppContext.BaseDirectory, "tools"), AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(localDirectory)) continue;
+            foreach (var extension in new[] { ".exe", ".bat", ".cmd", string.Empty })
+            {
+                var local = Path.Combine(localDirectory, name + extension);
+                if (File.Exists(local)) return local;
+            }
+        }
+
         var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -21,7 +35,7 @@ public static class NativeAudioTools
 
     public static async Task<float[]> DecodeToMono22050Async(string inputPath, CancellationToken cancellationToken)
     {
-        var ffmpeg = FindTool("ffmpeg") ?? throw new FileNotFoundException("未找到 ffmpeg，请先安装 ffmpeg。");
+        var ffmpeg = FindTool("ffmpeg") ?? throw new FileNotFoundException(L10n.T("svc.ffmpegNotFound"));
         var startInfo = CreateProcessStartInfo(ffmpeg,
             $"-v error -i {Quote(inputPath)} -f f32le -acodec pcm_f32le -ac 1 -ar 22050 pipe:1");
         startInfo.RedirectStandardOutput = true;
@@ -38,7 +52,7 @@ public static class NativeAudioTools
             var error = await errorTask;
             if (process.ExitCode != 0)
             {
-                throw new InvalidOperationException("ffmpeg 解码失败：" + error);
+                throw new InvalidOperationException(L10n.F("svc.ffmpegDecodeFailed", error));
             }
         }
         catch (OperationCanceledException)
@@ -59,8 +73,9 @@ public static class NativeAudioTools
     public static async Task<List<string>> DownloadMediaAsync(string url, string outputDirectory, bool video,
         string? cookiesFile, string? browser, bool allowPlaylist, Action<string>? log, CancellationToken cancellationToken)
     {
-        var ytDlp = FindTool("yt-dlp") ?? throw new FileNotFoundException("未找到 yt-dlp，请先安装 yt-dlp。");
-        var ffmpeg = FindTool("ffmpeg") ?? throw new FileNotFoundException("未找到 ffmpeg，请先安装 ffmpeg。");
+        var ytDlp = FindTool("yt-dlp") ?? throw new FileNotFoundException(L10n.T("svc.ytDlpNotFound"));
+        var ffmpeg = FindTool("ffmpeg") ?? throw new FileNotFoundException(L10n.T("svc.ffmpegNotFound"));
+        var ffmpegDirectory = Path.GetDirectoryName(Path.GetFullPath(ffmpeg));
         Directory.CreateDirectory(outputDirectory);
         var before = Directory.Exists(outputDirectory)
             ? Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -68,10 +83,11 @@ public static class NativeAudioTools
 
         var args = new StringBuilder();
         args.Append("--newline --no-warnings --encoding utf-8 ");
+        if (!string.IsNullOrWhiteSpace(ffmpegDirectory)) args.Append($"--ffmpeg-location {Quote(ffmpegDirectory)} ");
         args.Append($"-o {Quote(Path.Combine(outputDirectory, "%(title).180s.%(ext)s"))} ");
         if (!allowPlaylist) args.Append("--no-playlist ");
         if (!string.IsNullOrWhiteSpace(cookiesFile)) args.Append($"--cookies {Quote(cookiesFile)} ");
-        if (!string.IsNullOrWhiteSpace(browser) && browser != "不使用") args.Append($"--cookies-from-browser {browser} ");
+        if (!string.IsNullOrWhiteSpace(browser) && browser != "none" && browser != "不使用") args.Append($"--cookies-from-browser {browser} ");
         if (video)
         {
             args.Append("-f bv*+ba/b --merge-output-format mp4 ");
@@ -96,7 +112,7 @@ public static class NativeAudioTools
                 .Take(1)
                 .ToList();
         }
-        if (files.Count == 0) throw new InvalidOperationException("下载完成但没有找到媒体文件。");
+        if (files.Count == 0) throw new InvalidOperationException(L10n.T("svc.downloadEmpty"));
         return files;
     }
 
@@ -112,7 +128,7 @@ public static class NativeAudioTools
         {
             await process.WaitForExitAsync(cancellationToken);
             await Task.WhenAll(stdoutTask, stderrTask);
-            if (process.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(fileName)} 退出码 {process.ExitCode}");
+            if (process.ExitCode != 0) throw new InvalidOperationException(L10n.F("svc.toolExitCode", Path.GetFileName(fileName), process.ExitCode));
         }
         catch (OperationCanceledException)
         {

@@ -291,8 +291,8 @@ public sealed class GameKeySender : IDisposable
             if (PostMessage(GameWindow, message, (IntPtr)virtualKey, (IntPtr)lParam)) return true;
             var error = Marshal.GetLastWin32Error();
             ReportFailure(error == 5
-                ? "系统拒绝了按键投递（错误 5：拒绝访问）。原神以管理员权限运行，本程序也需要以管理员身份运行。"
-                : "按键投递失败，Win32 错误码 " + error + "。");
+                ? L10n.T("svc.keySendAccessDenied")
+                : L10n.F("svc.keySendFailed", error));
             // 句柄失效通常表示游戏重启，下次发送时重新查找窗口。
             GameWindow = IntPtr.Zero;
             return false;
@@ -322,8 +322,8 @@ public sealed class GameKeySender : IDisposable
         if (SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1) return true;
         var sendError = Marshal.GetLastWin32Error();
         ReportFailure(sendError == 5
-            ? "系统拒绝了按键注入（错误 5：拒绝访问）。原神以管理员权限运行，本程序也需要以管理员身份运行。"
-            : "按键注入失败，Win32 错误码 " + sendError + "。");
+            ? L10n.T("svc.keyInjectAccessDenied")
+            : L10n.F("svc.keyInjectFailed", sendError));
         return false;
     }
 

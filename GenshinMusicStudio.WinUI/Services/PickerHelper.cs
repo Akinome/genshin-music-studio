@@ -118,10 +118,10 @@ public static class PickerHelper
     {
     }
 
-    public static Task<string?> PickFolderAsync() => Task.FromResult(Pick(folder: true, Array.Empty<string>(), "选择文件夹"));
+    public static Task<string?> PickFolderAsync() => Task.FromResult(Pick(folder: true, Array.Empty<string>(), L10n.T("common.browseFolder")));
 
     public static Task<string?> PickFileAsync(params string[] extensions) =>
-        Task.FromResult(Pick(folder: false, extensions, "选择文件"));
+        Task.FromResult(Pick(folder: false, extensions, L10n.T("common.browse")));
 
     /// <summary>Save-as dialog that also works in an elevated process.</summary>
     public static Task<string?> PickSaveFileAsync(string suggestedName, params string[] extensions)
@@ -145,11 +145,11 @@ public static class PickerHelper
             {
                 StructSize = Marshal.SizeOf<OpenFileName>(),
                 Owner = App.MainWindow is null ? IntPtr.Zero : WindowNative.GetWindowHandle(App.MainWindow),
-                Filter = $"支持的文件 ({filterPattern})\0{filterPattern}\0所有文件 (*.*)\0*.*\0\0",
+                Filter = $"{L10n.T("common.supportedFiles")} ({filterPattern})\0{filterPattern}\0{L10n.T("common.allFiles")}\0*.*\0\0",
                 FilterIndex = 1,
                 File = file,
                 MaxFile = MaxPathBuffer,
-                Title = "另存为",
+                Title = L10n.T("common.saveAs"),
                 Flags = OfnOverwritePrompt | OfnPathMustExist | OfnNoChangeDir
                     | OfnHideReadOnly | OfnExplorer | OfnEnableSizing,
                 DefaultExtension = extensions.Length == 0 ? null : extensions[0].TrimStart('.'),
@@ -159,7 +159,7 @@ public static class PickerHelper
 
             var error = CommDlgExtendedError();
             if (error == 0) return null;
-            throw new InvalidOperationException($"无法打开保存对话框（错误码 0x{error:X}）。");
+            throw new InvalidOperationException(L10n.F("ed.cannotOpenSaveDialog") + $" (0x{error:X})");
         }
         finally
         {
@@ -230,8 +230,8 @@ public static class PickerHelper
         var pattern = string.Join(";", extensions.Select(ext => "*" + (ext.StartsWith('.') ? ext : "." + ext)));
         return new[]
         {
-            new ComDlgFilterSpec { Name = "支持的文件", Spec = pattern },
-            new ComDlgFilterSpec { Name = "所有文件", Spec = "*.*" },
+            new ComDlgFilterSpec { Name = L10n.T("common.supportedFiles"), Spec = pattern },
+            new ComDlgFilterSpec { Name = L10n.T("common.allFiles"), Spec = "*.*" },
         };
     }
 }

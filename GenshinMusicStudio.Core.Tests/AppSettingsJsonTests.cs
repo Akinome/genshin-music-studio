@@ -24,6 +24,8 @@ public sealed class AppSettingsJsonTests
             SearchDefaultYuanQin = true,
             PlayInGameGuard = true,
             AutoFold = true,
+            AutoTranspose = false,
+            Language = "en-US",
         };
 
         var json = AppSettingsJson.Serialize(settings);
@@ -44,6 +46,16 @@ public sealed class AppSettingsJsonTests
         Assert.True(restored.SearchDefaultYuanQin);
         Assert.True(restored.PlayInGameGuard);
         Assert.True(restored.AutoFold);
+        Assert.False(restored.AutoTranspose);
+        Assert.Equal("en-US", restored.Language);
+        Assert.Contains("\"language\":\"en-US\"", json);
+    }
+
+    [Fact]
+    public void Language_DefaultsToNullWhenNotSaved()
+    {
+        Assert.Null(AppSettingsJson.Deserialize("{}").Language);
+        Assert.Null(new AppSettingsData().Language);
     }
 
     [Theory]

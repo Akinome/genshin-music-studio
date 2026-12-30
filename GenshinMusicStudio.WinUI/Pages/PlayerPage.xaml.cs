@@ -1,5 +1,6 @@
-using GenshinMusicStudio_WinUI.Services;
+﻿using GenshinMusicStudio_WinUI.Services;
 using GenshinMusicStudio.Core;
+using GenshinMusicStudio.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -99,6 +100,8 @@ public sealed partial class PlayerPage : Page
         App.Player.PlayingChanged += Player_PlayingChanged;
         App.Player.ProgressChanged += Player_ProgressChanged;
         App.InputGuard.StatusChanged += InputGuard_StatusChanged;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         LoadAudioOptions();
         VolumeSlider.ValueChanged -= VolumeSlider_ValueChanged;
         VolumeSlider.Value = App.Player.Volume * 100;
@@ -138,6 +141,10 @@ public sealed partial class PlayerPage : Page
             RenderRoll(FilePathBox.Text);
         }
         SetMode(waterfallMode);
+        if (!App.Player.IsPlaying && notes.Count == 0)
+        {
+            RefreshPlayabilityDetailText();
+        }
         if (App.Player.IsPlaying)
         {
             StartTimers();
@@ -157,6 +164,35 @@ public sealed partial class PlayerPage : Page
         App.InputGuard.StatusChanged -= InputGuard_StatusChanged;
         App.Player.PlayingChanged -= Player_PlayingChanged;
         App.Player.ProgressChanged -= Player_ProgressChanged;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(string language)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            LoadAudioOptions();
+            RefreshKeyboardModeLabel();
+            UpdateControls();
+            UpdateGuardStatus();
+            App.InputGuard.RefreshLanguage();
+            UpdateGameWindowStatus();
+            RefreshPlayabilityDetailText();
+        });
+    }
+
+    private void RefreshPlayabilityDetailText()
+    {
+        if (notes.Count == 0)
+        {
+            PlayabilityDetailText.Text = L10n.T("play.selectMidiToCalc");
+            return;
+        }
+        var playability = MidiPlayer.CalculatePlayability(notes);
+        PlayabilityDetailText.Text = playability.TotalNotes == 0
+            ? L10n.T("play.noPlayableNotes")
+            : L10n.F("play.playabilityDetail", playability.LyrePitchNotes, playability.TotalNotes);
     }
 
     private void InputGuard_StatusChanged(string status)
@@ -206,13 +242,13 @@ public sealed partial class PlayerPage : Page
 
         if (!App.InputGuard.HasSignature)
         {
-            GuardText.Text = "播放时自动取样：请先打开乐器界面";
+            GuardText.Text = L10n.T("play.guardAutoSample");
             return;
         }
 
         GuardText.Text = App.InputGuard.Enabled
-            ? $"已启用（{App.InputGuard.SampleCount} 个取样点，退出乐器界面会自动暂停）"
-            : "已关闭";
+            ? L10n.F("play.guardEnabled", App.InputGuard.SampleCount)
+            : L10n.T("play.guardOff");
     }
 
     private void InGameButton_Click(object sender, RoutedEventArgs e)
@@ -321,11 +357,11 @@ public sealed partial class PlayerPage : Page
         if (App.GameKeys.RefreshWindow())
         {
             GameWindowText.Text = elevated
-                ? "已连接：" + App.GameKeys.GameWindowTitle
-                : "已连接，但需要管理员权限";
+                ? L10n.F("play.connected", App.GameKeys.GameWindowTitle)
+                : L10n.T("play.connectedNeedAdmin");
             return;
         }
-        GameWindowText.Text = InGameButton.IsChecked == true ? "未检测到原神窗口" : string.Empty;
+        GameWindowText.Text = InGameButton.IsChecked == true ? L10n.T("play.gameNotDetected") : string.Empty;
     }
 
     /// <summary>Relaunches elevated so input can reach the elevated game window.</summary>
@@ -344,7 +380,7 @@ public sealed partial class PlayerPage : Page
         }
         catch (Exception ex)
         {
-            _ = ShowMessageAsync("无法提权", ex.Message);
+            _ = ShowMessageAsync(L10n.T("play.cannotElevate"), ex.Message);
         }
     }
 
@@ -357,7 +393,7 @@ public sealed partial class PlayerPage : Page
         }
         catch (Exception ex)
         {
-            _ = ShowMessageAsync("无法打开文件选择器", ex.Message);
+            _ = ShowMessageAsync(L10n.T("common.cannotOpenPicker"), ex.Message);
             return;
         }
         if (path is null) return;
@@ -370,13 +406,13 @@ public sealed partial class PlayerPage : Page
         var path = FilePathBox.Text.Trim();
         if (path.Length == 0)
         {
-            _ = ShowMessageAsync("没有文件", "请先选择一个 MIDI 文件。");
+            _ = ShowMessageAsync(L10n.T("play.noFileSelectedTitle"), L10n.T("play.noFileSelectedContent"));
             return;
         }
         var folder = Path.GetDirectoryName(path);
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
         {
-            _ = ShowMessageAsync("目录不存在", "文件所在目录在磁盘上不存在。");
+            _ = ShowMessageAsync(L10n.T("common.folderMissing"), L10n.T("common.folderPathMissing"));
             return;
         }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -402,7 +438,7 @@ public sealed partial class PlayerPage : Page
         var path = FilePathBox.Text.Trim();
         if (path.Length == 0 || !File.Exists(path))
         {
-            _ = ShowMessageAsync("缺少文件", "请选择有效的 MIDI 文件。");
+            _ = ShowMessageAsync(L10n.T("common.missingFile"), L10n.T("common.selectValidMidi"));
             return;
         }
         if (notes.Count == 0)
@@ -418,13 +454,13 @@ public sealed partial class PlayerPage : Page
             if (startResult == GamePlaybackStartResult.RequiresAdministrator)
             {
                 _ = ShowMessageAsync(
-                    "需要管理员权限",
-                    "原神正在以管理员身份运行，本程序需要同等权限才能把按键送进游戏。请点击工具条上的「以管理员身份重启」，重启后再播放。");
+                    L10n.T("common.adminRequired"),
+                    L10n.T("play.adminPlayerContent"));
                 return;
             }
             if (startResult == GamePlaybackStartResult.GameWindowNotFound)
             {
-                _ = ShowMessageAsync("未找到游戏窗口", "没有检测到原神窗口，无法进行前台弹奏。可改用后台模式，或用「检测游戏窗口」重试。");
+                _ = ShowMessageAsync(L10n.T("common.gameWindowNotFound"), L10n.T("play.noGameFrontPlayerContent"));
                 return;
             }
         }
@@ -436,55 +472,15 @@ public sealed partial class PlayerPage : Page
 
     private void Stop_Click(object sender, RoutedEventArgs e) => App.Player.Stop();
 
-    private static readonly Dictionary<string, string> InstrumentNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Lyre"] = "风物之诗琴",
-        ["DunDun"] = "荒泷·盛世豪鼓",
-        ["BanquetDrum"] = "绮筵之鼓",
-        ["Zither"] = "镜花之琴",
-        ["Old-Zither"] = "镜花之琴(旧版)",
-        ["DjemDjemDrum"] = "聚聚鼓",
-        ["Vintage-Lyre"] = "老旧的诗琴",
-        ["NightwindHorn"] = "晚风圆号",
-        ["Vodyanitsa"] = "沃雅妮莎",
-        ["HarmonicKey"] = "谐律键琴",
-        ["Ukulele"] = "悠可琴",
-        ["LingeringEuphonia"] = "余音",
-        ["LeapingSpiritPiano"] = "跃律琴",
-    };
-
     private void LoadAudioOptions()
     {
+        var previousTag = (AudioBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
         AudioBox.SelectionChanged -= AudioBox_SelectionChanged;
-        AudioBox.Items.Clear();
-        AudioBox.Items.Add(new ComboBoxItem { Content = "Windows 合成器", Tag = "" });
-        var instrumentsDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Instruments");
-        if (Directory.Exists(instrumentsDir))
-        {
-            foreach (var folder in Directory.EnumerateDirectories(instrumentsDir)
-                .OrderBy(p => InstrumentNames.TryGetValue(System.IO.Path.GetFileName(p), out var mapped) ? mapped : System.IO.Path.GetFileName(p), StringComparer.CurrentCulture))
-            {
-                var name = System.IO.Path.GetFileName(folder);
-                var display = InstrumentNames.TryGetValue(name, out var mapped) ? mapped : name;
-                AudioBox.Items.Add(new ComboBoxItem { Content = display, Tag = folder });
-            }
-        }
-        var instrumentsRoot = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Instruments");
-        var selectedFolder = AudioInstrumentDefaults.Resolve(
+        InstrumentCatalog.Populate(AudioBox);
+        var selectedFolder = previousTag ?? AudioInstrumentDefaults.Resolve(
             AppSettings.Load().AudioInstrument,
-            instrumentsRoot);
-        AudioBox.SelectedIndex = 0;
-        if (selectedFolder.Length > 0)
-        {
-            foreach (var item in AudioBox.Items.OfType<ComboBoxItem>())
-            {
-                if (string.Equals(item.Tag?.ToString(), selectedFolder, StringComparison.OrdinalIgnoreCase))
-                {
-                    AudioBox.SelectedItem = item;
-                    break;
-                }
-            }
-        }
+            InstrumentCatalog.InstrumentsRoot);
+        InstrumentCatalog.SelectFolder(AudioBox, selectedFolder);
         AudioBox.SelectionChanged += AudioBox_SelectionChanged;
     }
 
@@ -529,7 +525,7 @@ public sealed partial class PlayerPage : Page
         catch (Exception ex)
         {
             App.Player.SetInstrument(null, sequence);
-            _ = ShowMessageAsync("乐器加载失败", ex.Message);
+            _ = ShowMessageAsync(L10n.T("common.instrumentLoadFailed"), ex.Message);
         }
         finally
         {
@@ -782,7 +778,7 @@ public sealed partial class PlayerPage : Page
         {
             gameWarningShown = true;
             App.GameKeys.ClearFailure();
-            _ = ShowMessageAsync("无法在原神中弹奏", failure);
+            _ = ShowMessageAsync(L10n.T("play.cannotPlayGameTitle"), failure);
         }
         var position = App.Player.CurrentPosition;
         if (position - lastKeyAnimation < 0.033) return;
@@ -828,7 +824,7 @@ public sealed partial class PlayerPage : Page
             App.Player.Stop();
             playing = false;
         }
-        var expected = playing ? "暂停" : paused ? "继续" : "播放";
+        var expected = playing ? L10n.T("common.pause") : paused ? L10n.T("common.resume") : L10n.T("common.play");
         if (PlayText.Text == expected && StopButton.IsEnabled == (playing || paused))
         {
             return;
@@ -865,7 +861,7 @@ public sealed partial class PlayerPage : Page
         var playing = App.Player.IsPlaying;
         var paused = App.Player.IsPaused;
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
-        PlayText.Text = playing ? "暂停" : paused ? "继续" : "播放";
+        PlayText.Text = playing ? L10n.T("common.pause") : paused ? L10n.T("common.resume") : L10n.T("common.play");
         StopButton.IsEnabled = playing || paused;
         var total = CurrentTimelineDuration();
         var canSeek = PlaybackProgressState.CanSeek(total > 0, playing, paused);
@@ -909,20 +905,22 @@ public sealed partial class PlayerPage : Page
         }
         catch (Exception ex)
         {
-            _ = ShowMessageAsync("无法读取 MIDI", ex.Message);
+            _ = ShowMessageAsync(L10n.T("common.cannotReadMidi"), ex.Message);
             return;
         }
         if (notes.Count == 0)
         {
             PlayabilityText.Text = "0.0%";
-            PlayabilityDetailText.Text = "没有可统计音符";
-            _ = ShowMessageAsync("没有音符", "该 MIDI 文件中没有识别到音符。");
+            PlayabilityDetailText.Text = L10n.T("play.noPlayableNotes");
+            _ = ShowMessageAsync(L10n.T("common.noNotes"), L10n.T("common.noNotesInMidi"));
             return;
         }
         // 选中文件后立即显示，不依赖播放或谱面渲染是否成功。
         var playability = MidiPlayer.CalculatePlayability(notes);
         PlayabilityText.Text = playability.RatioText;
-        PlayabilityDetailText.Text = playability.DetailText;
+        PlayabilityDetailText.Text = playability.TotalNotes == 0
+            ? L10n.T("play.noPlayableNotes")
+            : L10n.F("play.playabilityDetail", playability.LyrePitchNotes, playability.TotalNotes);
         if (visualization is null) SetMode(waterfallMode);
         else InitializeVisualization(visualization);
         LogState("RenderRoll: " + Path.GetFileName(path));
@@ -980,7 +978,7 @@ public sealed partial class PlayerPage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
     }

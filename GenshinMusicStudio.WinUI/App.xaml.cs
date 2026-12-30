@@ -19,7 +19,7 @@ public partial class App : Application
     private Window? _window;
 
     public static MainWindow MainWindow { get; private set; } = null!;
-    public static StudioBackendClient Backend { get; } = new();
+    public static StudioTaskRunner Backend { get; } = new();
     public static MidiPlayer Player { get; } = new();
     public static InstrumentPlayer Instruments { get; } = new();
     public static GameKeySender GameKeys { get; } = new();
@@ -59,6 +59,7 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        GenshinMusicStudio.Core.Localization.LocalizationService.SetLanguage(AppSettings.Load().Language);
         ApplySystemAccent();
         RestoreInGamePlayback();
         MainWindow = new MainWindow();

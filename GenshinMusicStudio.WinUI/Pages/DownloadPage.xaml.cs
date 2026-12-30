@@ -1,3 +1,4 @@
+﻿using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,25 +8,63 @@ namespace GenshinMusicStudio_WinUI.Pages;
 
 public sealed partial class DownloadPage : Page
 {
-    private Dictionary<string, string?>? modelStatus;
     private List<BilibiliVideo> searchResults = new();
+    private string lastSearchKeyword = string.Empty;
+    private string? currentSearchStatusKey;
+    private object?[] currentSearchStatusArgs = Array.Empty<object?>();
 
     public DownloadPage()
     {
         InitializeComponent();
-        WorkBox.Text = Path.Combine(StudioBackendClient.RepoRoot, "工作区");
-        OutputBox.Text = Path.Combine(StudioBackendClient.RepoRoot, "AI扒谱输出");
+        WorkBox.Text = Path.Combine(StudioTaskRunner.WorkspaceRoot, "工作区");
+        OutputBox.Text = Path.Combine(StudioTaskRunner.WorkspaceRoot, "AI扒谱输出");
         Loaded += DownloadPage_Loaded;
         Unloaded += DownloadPage_Unloaded;
     }
 
-    private async void DownloadPage_Loaded(object sender, RoutedEventArgs e)
+    private void OnLanguageChanged(string language)
     {
-        AppendYuanQinBox.IsChecked = AppSettings.Load().SearchDefaultYuanQin ?? true;
-        App.Backend.RunningChanged += SetRunning;
-        await RefreshModelStatusAsync();
+        if (IsLoaded) RefreshLocalizedTexts();
     }
-    private void DownloadPage_Unloaded(object sender, RoutedEventArgs e) => App.Backend.RunningChanged -= SetRunning;
+
+    private void RefreshLocalizedTexts()
+    {
+        UpdateToolWarning();
+        // Refresh video meta (view counts) so language-specific units update.
+        SearchResultsView.ItemsSource = null;
+        if (searchResults.Count > 0)
+        {
+            foreach (var v in searchResults) v.NotifyMetaChanged();
+            SearchResultsView.ItemsSource = searchResults;
+        }
+        SearchStatusText.Text = currentSearchStatusKey is not null
+            ? L10n.F(currentSearchStatusKey, currentSearchStatusArgs)
+            : L10n.T("dl.searchHint");
+    }
+
+    private void SetSearchStatus(string key, params object?[] args)
+    {
+        currentSearchStatusKey = key;
+        currentSearchStatusArgs = args;
+        SearchStatusText.Text = L10n.F(key, args);
+    }
+
+    private void DownloadPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        var settings = AppSettings.Load();
+        AppendYuanQinBox.IsChecked = settings.SearchDefaultYuanQin ?? true;
+        AutoTransposeBox.IsChecked = settings.AutoTranspose ?? true;
+        App.Backend.RunningChanged += SetRunning;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        RefreshLocalizedTexts();
+    }
+
+    private void DownloadPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        App.Backend.RunningChanged -= SetRunning;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+    }
 
     private void SetRunning(bool running)
     {
@@ -36,7 +75,67 @@ public sealed partial class DownloadPage : Page
             TranscribeOnlyButton.IsEnabled = !running;
             FullPipelineButton.IsEnabled = !running;
             VisualPipelineButton.IsEnabled = !running;
+            InstallMissingToolsButton.IsEnabled = !running;
+            if (!running) UpdateToolWarning();
         });
+    }
+
+    private void UpdateToolWarning()
+    {
+        var missing = ToolInstaller.FindMissingDownloadTools();
+        ToolWarningBar.Message = missing.Count == 0
+            ? ""
+            : L10n.F("dl.toolMissingDetail", string.Join(", ", missing));
+        ToolWarningBar.IsOpen = missing.Count > 0;
+    }
+
+    private async void InstallMissingTools_Click(object sender, RoutedEventArgs e)
+        => await EnsureDownloadToolsAsync();
+
+    private async Task<bool> EnsureDownloadToolsAsync()
+    {
+        var missing = ToolInstaller.FindMissingDownloadTools();
+        if (missing.Count == 0)
+        {
+            ToolWarningBar.IsOpen = false;
+            return true;
+        }
+
+        var confirm = new ContentDialog
+        {
+            Title = L10n.T("dl.toolMissingTitle"),
+            Content = L10n.F("dl.confirmInstallContent", string.Join(", ", missing)),
+            PrimaryButtonText = L10n.T("dl.installNow"),
+            CloseButtonText = L10n.T("common.cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return false;
+
+        try
+        {
+            await App.Backend.RunAsync(new StudioTaskRequest { Action = "install_missing_tools" });
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateToolWarning();
+            return false;
+        }
+        catch (Exception ex)
+        {
+            UpdateToolWarning();
+            await ShowMessageAsync(L10n.T("dl.installFailed"), ex.Message);
+            return false;
+        }
+
+        UpdateToolWarning();
+        var remaining = ToolInstaller.FindMissingDownloadTools();
+        if (remaining.Count > 0)
+        {
+            await ShowMessageAsync(L10n.T("dl.toolsStillMissingTitle"), L10n.F("dl.toolsStillMissingContent", string.Join(", ", remaining)));
+            return false;
+        }
+        return true;
     }
 
     private async void BrowseWork_Click(object sender, RoutedEventArgs e)
@@ -66,8 +165,6 @@ public sealed partial class DownloadPage : Page
     private async void FullPipeline_Click(object sender, RoutedEventArgs e) => await RunAsync("full_pipeline");
     private async void VisualPipeline_Click(object sender, RoutedEventArgs e) => await RunAsync("visual_pipeline");
 
-    private async void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateModelStatusHint();
-
     private async void Search_Click(object sender, RoutedEventArgs e) => await RunSearchAsync();
 
     private void AppendYuanQin_Changed(object sender, RoutedEventArgs e)
@@ -94,13 +191,13 @@ public sealed partial class DownloadPage : Page
         if (direct is not null)
         {
             UrlBox.Text = direct;
-            SearchStatusText.Text = "已识别为视频链接，可直接用下方按钮处理。";
+            SetSearchStatus("dl.directLink");
             return;
         }
 
         var keyword = BilibiliSearch.BuildKeyword(raw, AppendYuanQinBox.IsChecked == true);
         SearchButton.IsEnabled = false;
-        SearchStatusText.Text = $"正在搜索「{keyword}」…";
+        SetSearchStatus("dl.searching", keyword);
         try
         {
             searchResults = await BilibiliSearch.SearchAsync(keyword, 1, CookiesBox.Text.Trim());
@@ -109,16 +206,15 @@ public sealed partial class DownloadPage : Page
             SearchResultsView.Visibility = hasResults ? Visibility.Visible : Visibility.Collapsed;
             SearchActions.Visibility = hasResults ? Visibility.Visible : Visibility.Collapsed;
             if (hasResults) SearchResultsView.SelectedIndex = 0;
-            SearchStatusText.Text = hasResults
-                ? $"按「{keyword}」找到 {searchResults.Count} 个视频，选中后可点「AI扒谱选中视频」或「视觉扒谱选中视频」。"
-                : $"没有找到「{keyword}」相关视频。";
+            if (hasResults) SetSearchStatus("dl.searchFound", keyword, searchResults.Count);
+            else SetSearchStatus("dl.searchEmpty", keyword);
             _ = LoadCoversAsync(searchResults);
         }
         catch (Exception ex)
         {
             SearchResultsView.Visibility = Visibility.Collapsed;
             SearchActions.Visibility = Visibility.Collapsed;
-            SearchStatusText.Text = "搜索失败：" + ex.Message;
+            SearchStatusText.Text = L10n.F("dl.searchFailed", ex.Message);
         }
         finally
         {
@@ -154,7 +250,7 @@ public sealed partial class DownloadPage : Page
     {
         if (SelectedSearchResult is not { } video) return;
         UrlBox.Text = video.Url;
-        SearchStatusText.Text = "已填入链接：" + video.Title;
+        SetSearchStatus("dl.linkFilled", video.Title);
     }
 
     private void SearchResultsView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => UseSearchResult_Click(sender, e);
@@ -173,62 +269,41 @@ public sealed partial class DownloadPage : Page
         await RunAsync("visual_pipeline", video.SuggestedName);
     }
 
-    private async Task RefreshModelStatusAsync()
-    {
-        if (App.Backend.IsRunning) return;
-        try
-        {
-            modelStatus = await App.Backend.RunAsync(new BackendRequest { Action = "status" });
-        }
-        catch (Exception)
-        {
-            modelStatus = null;
-        }
-        UpdateModelStatusHint();
-    }
-
-    private void UpdateModelStatusHint()
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            var model = (ModelBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-            var (installed, text) = ModelInstallStatus.Evaluate(model, modelStatus);
-            ModelStatusText.Text = text;
-            ModelStatusText.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
-                installed ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush"];
-        });
-    }
-
     private async Task RunAsync(string action, string? fileNameHint = null)
     {
+        var savedSettings = AppSettings.Load();
+        savedSettings.AutoTranspose = AutoTransposeBox.IsChecked == true;
+        AppSettings.Save(savedSettings);
+
         var urls = UrlBox.Text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         if (urls.Count == 0)
         {
-            await ShowMessageAsync("缺少链接", "请至少输入一个视频链接。");
+            await ShowMessageAsync(L10n.T("dl.missingLink"), L10n.T("dl.enterAtLeastOneLink"));
             return;
         }
 
-        var request = new BackendRequest
+        if (!await EnsureDownloadToolsAsync()) return;
+
+        var request = new StudioTaskRequest
         {
             Action = action,
             Urls = urls,
             WorkDir = WorkBox.Text.Trim(),
             OutDir = OutputBox.Text.Trim(),
             CookiesFile = CookiesBox.Text.Trim(),
-            Browser = (BrowserBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "不使用",
+            Browser = (BrowserBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "none",
             AllowPlaylist = PlaylistBox.IsChecked == true,
             MelodyOnly = MelodyBox.IsChecked == true,
             PreserveDuration = PreserveBox.IsChecked == true,
+            AutoTranspose = AutoTransposeBox.IsChecked == true,
             MinGapMs = double.IsNaN(MinGapBox.Value) ? 60 : (int)MinGapBox.Value,
-            Model = (ModelBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "basic_pitch_onnx",
             FileNameHint = fileNameHint,
         };
 
         try
         {
             await App.Backend.RunAsync(request);
-            await RefreshModelStatusAsync();
         }
         catch (OperationCanceledException)
         {
@@ -236,7 +311,7 @@ public sealed partial class DownloadPage : Page
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("任务失败", ex.Message);
+            await ShowMessageAsync(L10n.T("common.taskFailed"), ex.Message);
         }
     }
 
@@ -253,7 +328,7 @@ public sealed partial class DownloadPage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         };
         await dialog.ShowAsync();

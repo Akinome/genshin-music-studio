@@ -456,7 +456,7 @@ public sealed class MidiPlayer : IDisposable
                 {
                     manualHandle = IntPtr.Zero;
                     manualOpened = false;
-                    PlaybackError?.Invoke("无法打开 Windows MIDI 合成器，系统可能未启用 Microsoft GS Wavetable Synth。");
+                    PlaybackError?.Invoke(L10n.T("svc.midiSynthOpenFailedHint"));
                     return;
                 }
                 manualHandle = openedManualHandle;
@@ -562,7 +562,7 @@ public sealed class MidiPlayer : IDisposable
                 activeSynthHandle = EnsurePlaybackSynthesizer(cts);
                 if (activeSynthHandle == IntPtr.Zero)
                 {
-                    throw new InvalidOperationException("无法打开 Windows MIDI 合成器。");
+                    throw new InvalidOperationException(L10n.T("svc.midiSynthOpenFailed"));
                 }
                 TrySendSynthesizerMessage(
                     activeSynthHandle,

@@ -1,4 +1,5 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
+using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Services;
 using GenshinMusicStudio.Core;
 using Microsoft.UI.Dispatching;
@@ -22,7 +23,13 @@ public sealed partial class EditorPage : Page
     private bool suppressZoom;
     private bool suppressLength;
     private bool suppressTotalDuration;
+    private bool suppressLayout;
     private bool suppressEditorProgress;
+    private bool suppressInstrument;
+    private bool isExpandedView;
+    private CancellationTokenSource? instrumentLoadCts;
+    private bool instrumentChangeInProgress;
+    private bool instrumentResumeAfterChange;
     private bool editorPlaybackOwned;
     private bool editorPlaybackStarting;
     private bool editorResumeAfterScrub;
@@ -44,7 +51,12 @@ public sealed partial class EditorPage : Page
     public EditorPage()
     {
         InitializeComponent();
-        KeyLayoutBox.SelectedIndex = 0;
+        ZoomSlider.Minimum = 30;
+        ZoomSlider.Maximum = 400;
+        ZoomSlider.Value = 100;
+        LoadInstrumentOptions();
+        PopulateKeyLayouts(null);
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         EditorPlaybackSlider.ThumbToolTipValueConverter = editorSeekToolTipConverter;
         EditorPlaybackSlider.AddHandler(
             UIElement.PointerPressedEvent,
@@ -64,6 +76,7 @@ public sealed partial class EditorPage : Page
             handledEventsToo: true);
         roll.SelectionChanged += Roll_SelectionChanged;
         roll.DocumentChanged += Roll_DocumentChanged;
+        roll.ZoomChanged += Roll_ZoomChanged;
         roll.PlayheadScrubStarted += Roll_PlayheadScrubStarted;
         roll.PlayheadScrubbed += Roll_PlayheadScrubbed;
         roll.PlayheadScrubCompleted += Roll_PlayheadScrubCompleted;
@@ -79,6 +92,12 @@ public sealed partial class EditorPage : Page
 
     private void EditorPage_Loaded(object sender, RoutedEventArgs e)
     {
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        PopulateKeyLayouts((KeyLayoutBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        LoadInstrumentOptions();
+        SetAddNoteMode(AddNoteButton.IsChecked == true);
+        SetExpandedView(false);
         App.Player.PlayingChanged -= Player_PlayingChanged;
         App.Player.PlayingChanged += Player_PlayingChanged;
         App.Player.ProgressChanged -= Player_ProgressChanged;
@@ -95,11 +114,34 @@ public sealed partial class EditorPage : Page
 
     private void EditorPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        SetExpandedView(false);
+        // Restore pane/bottom bar before cancelling pending loads.
+        instrumentLoadCts?.Cancel();
+        instrumentLoadCts = null;
+        instrumentChangeInProgress = false;
+        instrumentResumeAfterChange = false;
+        InstrumentBox.IsEnabled = true;
         editorSyncTimer?.Stop();
         App.Player.PlayingChanged -= Player_PlayingChanged;
         App.Player.ProgressChanged -= Player_ProgressChanged;
         StopEditorRenderLoop();
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         if (editorPlaybackOwned) StopEditorPlayback(resetPosition: false);
+    }
+
+    private void OnLanguageChanged(string language)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            var selectedLayoutId = (KeyLayoutBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+            PopulateKeyLayouts(selectedLayoutId);
+            LoadInstrumentOptions();
+            SetExpandedView(isExpandedView);
+            SetAddNoteMode(AddNoteButton.IsChecked == true);
+            UpdateLengthBox();
+            UpdateUi();
+        });
     }
 
     private void EditorPlay_Click(object sender, RoutedEventArgs e)
@@ -166,7 +208,7 @@ public sealed partial class EditorPage : Page
             editorPlaybackOwned = false;
             RestoreEditorPlaybackMode();
             CleanupEditorPreviewFile();
-            _ = ShowMessageAsync("试听失败", ex.Message);
+            _ = ShowMessageAsync(L10n.T("ed.previewFailed"), ex.Message);
         }
         finally
         {
@@ -262,7 +304,7 @@ public sealed partial class EditorPage : Page
             else if (App.Player.IsPaused)
             {
                 StopEditorRenderLoop();
-                if (!isEditorSeeking)
+                if (!isEditorSeeking && !instrumentChangeInProgress)
                 {
                     var position = Math.Clamp(
                         App.Player.CurrentPosition,
@@ -272,9 +314,11 @@ public sealed partial class EditorPage : Page
                     UpdateEditorPlaybackProgress(position, document?.Duration ?? 0);
                 }
             }
-            else
+            else if (!App.Player.IsPlaying && !instrumentChangeInProgress)
             {
-                // Natural playback completion keeps the playhead at the end.
+                // Only treat a stop notification as completion when the player
+                // has not already resumed (e.g. rapid pause -> resume during an
+                // instrument change dispatches the pause's false after Resume).
                 FinishEditorPlayback();
             }
             UpdateEditorPlaybackUi();
@@ -326,7 +370,7 @@ public sealed partial class EditorPage : Page
             UpdateEditorPlaybackUi();
             return;
         }
-        var expected = playing ? "暂停" : "继续";
+        var expected = playing ? L10n.T("common.pause") : L10n.T("common.resume");
         if (EditorPlayText.Text != expected || !EditorStopButton.IsEnabled)
         {
             UpdateEditorPlaybackUi();
@@ -504,7 +548,7 @@ public sealed partial class EditorPage : Page
         var paused = editorPlaybackOwned && App.Player.IsPaused;
         EditorPlayButton.IsEnabled = hasDocument;
         EditorPlayIcon.Glyph = playing ? "\uE769" : "\uE768";
-        EditorPlayText.Text = playing ? "暂停" : paused ? "继续" : "试听";
+        EditorPlayText.Text = playing ? L10n.T("common.pause") : paused ? L10n.T("common.resume") : L10n.T("ed.preview");
         EditorStopButton.IsEnabled = hasDocument;
         EditorPlaybackSlider.IsEnabled = hasDocument;
         if (!hasDocument)
@@ -521,7 +565,10 @@ public sealed partial class EditorPage : Page
     }
 
     private static string FormatTime(double seconds)
-        => string.Format("{0:0}:{1:00}", (int)(seconds / 60), (int)seconds % 60);
+    {
+        var totalSeconds = (int)Math.Round(Math.Max(0, seconds), MidpointRounding.AwayFromZero);
+        return string.Format("{0}:{1:00}", totalSeconds / 60, totalSeconds % 60);
+    }
 
     private async void Open_Click(object sender, RoutedEventArgs e)
         => await OpenAsync();
@@ -532,10 +579,10 @@ public sealed partial class EditorPage : Page
         {
             var choice = await new ContentDialog
             {
-                Title = "有未保存的修改",
-                Content = "打开新文件会丢弃当前未保存的修改，确定继续吗？",
-                PrimaryButtonText = "丢弃并打开",
-                CloseButtonText = "取消",
+                Title = L10n.T("ed.unsavedTitle"),
+                Content = L10n.T("ed.unsavedContent"),
+                PrimaryButtonText = L10n.T("ed.discardAndOpen"),
+                CloseButtonText = L10n.T("common.cancel"),
                 XamlRoot = XamlRoot,
             }.ShowAsync();
             if (choice != ContentDialogResult.Primary) return;
@@ -548,7 +595,7 @@ public sealed partial class EditorPage : Page
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("无法打开文件选择器", ex.Message);
+            await ShowMessageAsync(L10n.T("common.cannotOpenPicker"), ex.Message);
             return;
         }
         if (path is null) return;
@@ -562,7 +609,7 @@ public sealed partial class EditorPage : Page
             var (notes, duration) = MidiFileParser.ParseNotes(path);
             if (notes.Count == 0)
             {
-                _ = ShowMessageAsync("没有音符", "该 MIDI 文件中没有识别到音符。");
+                _ = ShowMessageAsync(L10n.T("common.noNotes"), L10n.T("common.noNotesInMidi"));
                 return;
             }
             if (editorPlaybackOwned) StopEditorPlayback(resetPosition: false);
@@ -579,7 +626,7 @@ public sealed partial class EditorPage : Page
             suppressTotalDuration = true;
             try
             {
-                TotalDurationBox.Value = Math.Round(document.Duration, 2);
+                TotalDurationBox.Text = FormatSecondsText(document.Duration);
             }
             finally
             {
@@ -588,7 +635,7 @@ public sealed partial class EditorPage : Page
         }
         catch (Exception ex)
         {
-            _ = ShowMessageAsync("无法读取 MIDI", ex.Message);
+            _ = ShowMessageAsync(L10n.T("common.cannotReadMidi"), ex.Message);
         }
     }
 
@@ -607,7 +654,7 @@ public sealed partial class EditorPage : Page
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("无法打开保存对话框", ex.Message);
+            await ShowMessageAsync(L10n.T("ed.cannotOpenSaveDialog"), ex.Message);
             return;
         }
         if (path is null) return;
@@ -619,7 +666,7 @@ public sealed partial class EditorPage : Page
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("保存失败", ex.Message);
+            await ShowMessageAsync(L10n.T("ed.saveFailed"), ex.Message);
         }
     }
 
@@ -654,8 +701,8 @@ public sealed partial class EditorPage : Page
         var changed = document.FoldToPitches(indexes, layout.KeyPitches);
         if (changed == 0)
         {
-            var scope = indexes is null ? "所有音符" : "选中音符";
-            await ShowMessageAsync("无需折叠", $"{scope}都已落在「{layout.DisplayName}」的琴键上。");
+            var scope = L10n.T(indexes is null ? "ed.allNotes" : "ed.selectedNotes");
+            await ShowMessageAsync(L10n.T("ed.noFoldNeededTitle"), L10n.F("ed.noFoldNeededContent", scope, L10n.LayoutName(layout)));
         }
     }
 
@@ -666,7 +713,7 @@ public sealed partial class EditorPage : Page
         var removed = document.DeleteNotInPitches(layout.KeyPitches);
         if (removed == 0)
         {
-            await ShowMessageAsync("没有不可弹音", $"所有音符都在「{layout.DisplayName}」的琴键上。");
+            await ShowMessageAsync(L10n.T("ed.noUnplayableTitle"), L10n.F("ed.noUnplayableContent", L10n.LayoutName(layout)));
         }
     }
 
@@ -676,7 +723,7 @@ public sealed partial class EditorPage : Page
         var removed = document.DeleteShorterThan(0.05);
         if (removed == 0)
         {
-            await ShowMessageAsync("没有杂音", "没有短于 0.05 秒的音符。");
+            await ShowMessageAsync(L10n.T("ed.noNoiseTitle"), L10n.T("ed.noNoiseContent"));
         }
     }
 
@@ -684,10 +731,197 @@ public sealed partial class EditorPage : Page
     {
         if (suppressZoom) return;
         roll.PixelsPerSecond = e.NewValue;
+        UpdateZoomIndicator();
+    }
+
+    private void Roll_ZoomChanged(double percent)
+    {
+        suppressZoom = true;
+        try
+        {
+            ZoomSlider.Value = Math.Clamp(percent, ZoomSlider.Minimum, ZoomSlider.Maximum);
+        }
+        finally
+        {
+            suppressZoom = false;
+        }
+        UpdateZoomIndicator();
+    }
+
+    private void UpdateZoomIndicator()
+    {
+        ZoomPercentText.Text = $"{Math.Round(roll.ZoomPercent)}%";
+    }
+
+    private void ExpandedMode_Click(object sender, RoutedEventArgs e)
+        => SetExpandedView(!isExpandedView);
+
+    private void SetExpandedView(bool expanded)
+    {
+        ExpandButton.Content = L10n.T(expanded ? "ed.collapse" : "ed.expand");
+        ToolTipService.SetToolTip(ExpandButton, L10n.T(expanded ? "ed.collapseTip" : "ed.expandTip"));
+        IntroPanel.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        FileBarBorder.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        FooterStatsPanel.Visibility = Visibility.Visible;
+        if (isExpandedView != expanded)
+        {
+            isExpandedView = expanded;
+            PageRoot.Padding = expanded ? new Thickness(12, 10, 12, 12) : new Thickness(24, 18, 24, 24);
+            PageRoot.RowSpacing = expanded ? 8 : 12;
+            if (expanded) roll.FocusCanvas();
+        }
+        if (App.MainWindow is not null) App.MainWindow.SetEditorExpandedMode(expanded);
+        UpdateUi();
+    }
+
+    private void PopulateKeyLayouts(string? selectedId)
+    {
+        selectedId ??= "full";
+        suppressLayout = true;
+        try
+        {
+            KeyLayoutBox.Items.Clear();
+            ComboBoxItem? target = null;
+            foreach (var preset in KeyboardLayoutPresets.All)
+            {
+                var item = new ComboBoxItem
+                {
+                    Content = L10n.LayoutName(preset),
+                    Tag = preset.Id,
+                };
+                KeyLayoutBox.Items.Add(item);
+                if (string.Equals(preset.Id, selectedId, StringComparison.OrdinalIgnoreCase)) target = item;
+            }
+            KeyLayoutBox.SelectedItem = target ?? (ComboBoxItem)KeyLayoutBox.Items[0];
+        }
+        finally
+        {
+            suppressLayout = false;
+        }
+    }
+
+    private void LoadInstrumentOptions()
+    {
+        suppressInstrument = true;
+        try
+        {
+            InstrumentCatalog.Populate(InstrumentBox);
+            SyncInstrumentSelection();
+        }
+        finally
+        {
+            suppressInstrument = false;
+        }
+    }
+
+    private void SyncInstrumentSelection()
+    {
+        string folder;
+        if (App.Player.HasSelection)
+        {
+            folder = App.Player.Instrument is { } instrument
+                ? Path.Combine(InstrumentCatalog.InstrumentsRoot, instrument.CurrentInstrument)
+                : string.Empty;
+        }
+        else
+        {
+            folder = InstrumentCatalog.SavedFolder();
+        }
+        suppressInstrument = true;
+        try
+        {
+            InstrumentCatalog.SelectFolder(InstrumentBox, folder);
+        }
+        finally
+        {
+            suppressInstrument = false;
+        }
+    }
+
+    private async void InstrumentBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (suppressInstrument) return;
+        var box = (ComboBox)sender;
+        var folder = box.SelectedItem is ComboBoxItem item ? item.Tag?.ToString() ?? string.Empty : string.Empty;
+        if (InstrumentChangeMatches(folder)) return;
+
+        await ApplyInstrumentAsync(folder);
+    }
+
+    private bool InstrumentChangeMatches(string folder)
+    {
+        if (folder.Length == 0) return App.Player.Instrument is null;
+        return App.Player.Instrument is not null
+            && string.Equals(
+                Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)),
+                App.Instruments.CurrentInstrument,
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task ApplyInstrumentAsync(string folder)
+    {
+        instrumentLoadCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        instrumentLoadCts = cts;
+        var token = cts.Token;
+
+        var alreadyPausedForSwitch = instrumentChangeInProgress && instrumentResumeAfterChange;
+        var continuation = PlaybackContinuation.Capture(App.Player.IsPlaying, App.Player.IsPaused);
+        if (continuation.ShouldPause) App.Player.Pause();
+
+        var sequence = App.Instruments.NextLoadSequence();
+        instrumentChangeInProgress = true;
+        instrumentResumeAfterChange = continuation.ShouldResume || alreadyPausedForSwitch;
+        InstrumentBox.IsEnabled = false;
+        try
+        {
+            if (folder.Length == 0)
+            {
+                App.Player.SetInstrument(null, sequence);
+            }
+            else
+            {
+                var applied = await Task.Run(() => App.Instruments.LoadInstrument(folder, sequence), token);
+                if (token.IsCancellationRequested || !applied) return;
+                App.Player.SetInstrument(App.Instruments, sequence);
+                App.Instruments.SetDeviceVolume(App.Player.Volume);
+            }
+
+            var settings = AppSettings.Load();
+            settings.AudioInstrument = folder;
+            AppSettings.Save(settings);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                SyncInstrumentSelection();
+                await ShowMessageAsync(L10n.T("ed.instrumentLoadFailed"), ex.Message);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(instrumentLoadCts, cts))
+            {
+                instrumentLoadCts.Dispose();
+                instrumentLoadCts = null;
+                InstrumentBox.IsEnabled = true;
+                instrumentChangeInProgress = false;
+                var resume = instrumentResumeAfterChange;
+                instrumentResumeAfterChange = false;
+                // Keep paused playback paused when it was already paused before
+                // the switch; only resume if it was actively playing.
+                if (resume && App.Player.IsPaused) App.Player.Resume();
+            }
+        }
     }
 
     private void KeyLayoutBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (suppressLayout) return;
         roll.SetKeyLayout(CurrentKeyLayout);
         UpdateUi();
     }
@@ -696,6 +930,13 @@ public sealed partial class EditorPage : Page
     {
         var ctrl = IsKeyDown(VirtualKey.Control);
         var shift = IsKeyDown(VirtualKey.Shift);
+
+        if (e.Key == VirtualKey.F11)
+        {
+            SetExpandedView(!isExpandedView);
+            e.Handled = true;
+            return;
+        }
 
         if (ctrl && e.Key == VirtualKey.O)
         {
@@ -784,7 +1025,7 @@ public sealed partial class EditorPage : Page
     {
         roll.InsertMode = enabled;
         AddNoteButton.IsChecked = enabled;
-        AddNoteButton.Content = enabled ? "新建音符：开" : "新建音符";
+        AddNoteButton.Content = L10n.T(enabled ? "ed.addNoteOn" : "ed.addNote");
     }
 
     private void Roll_SelectionChanged() => UpdateUi();
@@ -819,28 +1060,34 @@ public sealed partial class EditorPage : Page
 
         if (document is null)
         {
-            SelectionText.Text = "未打开文件";
+            SelectionText.Text = L10n.T("ed.fileNotOpen");
             StatsText.Text = string.Empty;
             DirtyText.Text = string.Empty;
             return;
         }
 
         SelectionText.Text = hasSelection
-            ? $"已选中 {roll.Selection.Count} 个音符"
-            : "未选中音符（点击选择，空白处拖动框选）";
+            ? L10n.F("ed.selectedCount", roll.Selection.Count)
+            : L10n.T("ed.noSelectionHint");
         var direct = MidiPlayabilityCalculator.AnalyzeDirect(
             document.Notes.Select(note => note.Pitch));
         var folded = MidiPlayabilityCalculator.Analyze(
             document.Notes.Select(note => note.Pitch));
-        StatsText.Text =
-            $"共 {document.Notes.Count} 个音符 · 时长 {document.Duration:F1}s · "
-            + $"21键直接可播率 {direct.RatioText} · "
-            + $"八度折叠后 {folded.RatioText} · 当前范围 {CurrentKeyLayout.DisplayName}";
-        DirtyText.Text = dirty ? "● 未保存" : string.Empty;
+        StatsText.Text = L10n.F(
+            "ed.statsFormat",
+            document.Notes.Count,
+            document.Duration,
+            direct.RatioText,
+            folded.RatioText,
+            L10n.LayoutName(CurrentKeyLayout));
+        DirtyText.Text = dirty ? L10n.T("ed.unsavedMark") : string.Empty;
         suppressTotalDuration = true;
         try
         {
-            TotalDurationBox.Value = Math.Round(document.Duration, 2);
+            if (!Equals(FocusManager.GetFocusedElement(XamlRoot), TotalDurationBox))
+            {
+                TotalDurationBox.Text = FormatSecondsText(document.Duration);
+            }
         }
         finally
         {
@@ -848,11 +1095,18 @@ public sealed partial class EditorPage : Page
         }
     }
 
+    private static string FormatSecondsText(double seconds)
+        => Math.Round(seconds, 2).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static bool IsPlainNumberText(string? text) => DurationTextParser.IsPlainNumber(text);
+
     private void UpdateLengthBox()
     {
         suppressLength = true;
         try
         {
+            TotalDurationLabel.Opacity = document is not null ? 1.0 : 0.55;
+            TotalDurationBox.PlaceholderText = L10n.T("ed.notOpened");
             if (document is not null && roll.Selection.Count == 1)
             {
                 var index = roll.Selection.First();
@@ -860,12 +1114,32 @@ public sealed partial class EditorPage : Page
                 {
                     var note = document.Notes[index];
                     LengthBox.IsEnabled = true;
-                    LengthBox.Value = Math.Round(note.End - note.Start, 2);
+                    LengthBox.PlaceholderText = "";
+                    LengthLabel.Opacity = 1.0;
+                    ToolTipService.SetToolTip(LengthLabel, L10n.T("ed.lengthSelectedLabelTip"));
+                    ToolTipService.SetToolTip(LengthBox, L10n.T("ed.lengthSelectedBoxTip"));
+                    if (!Equals(FocusManager.GetFocusedElement(XamlRoot), LengthBox))
+                    {
+                        LengthBox.Text = FormatSecondsText(note.End - note.Start);
+                    }
                     return;
                 }
             }
+
             LengthBox.IsEnabled = false;
-            LengthBox.Value = double.NaN;
+            LengthLabel.Opacity = 0.55;
+            ToolTipService.SetToolTip(LengthLabel, L10n.T("ed.lengthIdleLabelTip"));
+            if (document is not null && roll.Selection.Count > 1)
+            {
+                LengthBox.Text = string.Empty;
+                LengthBox.PlaceholderText = L10n.T("ed.multiSelectedPlaceholder");
+                ToolTipService.SetToolTip(LengthBox, L10n.T("ed.lengthMultiBoxTip"));
+                return;
+            }
+
+            LengthBox.Text = string.Empty;
+            LengthBox.PlaceholderText = L10n.T("ed.noNoteSelected");
+            ToolTipService.SetToolTip(LengthBox, L10n.T("ed.lengthIdleBoxTip"));
         }
         finally
         {
@@ -873,21 +1147,212 @@ public sealed partial class EditorPage : Page
         }
     }
 
-    private void LengthBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    private void LengthBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (suppressLength || document is null) return;
-        if (double.IsNaN(args.NewValue) || roll.Selection.Count != 1) return;
+        if (!LengthBox.IsEnabled || roll.Selection.Count != 1) return;
+        // Live-apply while typing plain numbers, but never rewrite Text mid-edit.
+        if (!IsPlainNumberText(LengthBox.Text)) return;
+        if (!DurationTextParser.TryParseSeconds(LengthBox.Text, out var seconds) || seconds <= 0) return;
         var index = roll.Selection.First();
         if (index >= document.Notes.Count) return;
         var note = document.Notes[index];
-        document.ResizeNote(index, note.Start + args.NewValue);
+        document.ResizeNote(index, note.Start + Math.Max(0.05, seconds));
     }
 
-    private void TotalDurationBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    private void LengthBox_LostFocus(object sender, RoutedEventArgs e)
+        => CommitLengthBoxText();
+
+    private void LengthBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        CommitLengthBoxText();
+        e.Handled = true;
+    }
+
+    private void CommitLengthBoxText()
+    {
+        if (suppressLength || document is null || !LengthBox.IsEnabled || roll.Selection.Count != 1) return;
+        var index = roll.Selection.First();
+        if (index < document.Notes.Count
+            && DurationTextParser.TryParseSeconds(LengthBox.Text, out var seconds)
+            && seconds > 0)
+        {
+            document.ResizeNote(index, document.Notes[index].Start + Math.Clamp(seconds, 0.05, 7200));
+        }
+        index = roll.Selection.Count == 1 ? roll.Selection.First() : -1;
+        if (index < 0 || index >= document.Notes.Count)
+        {
+            UpdateLengthBox();
+            return;
+        }
+        suppressLength = true;
+        try
+        {
+            var note = document.Notes[index];
+            LengthBox.Text = FormatSecondsText(note.End - note.Start);
+        }
+        finally
+        {
+            suppressLength = false;
+        }
+    }
+
+    private void TotalDurationBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (suppressTotalDuration || document is null || !TotalDurationBox.IsEnabled) return;
+        if (!IsPlainNumberText(TotalDurationBox.Text)) return;
+        if (DurationTextParser.TryParseSeconds(TotalDurationBox.Text, out var seconds))
+        {
+            document.SetDuration(seconds);
+        }
+    }
+
+    private void TotalDurationBox_LostFocus(object sender, RoutedEventArgs e)
+        => CommitTotalDurationBoxText();
+
+    private void TotalDurationBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        CommitTotalDurationBoxText();
+        e.Handled = true;
+    }
+
+    private void CommitTotalDurationBoxText()
     {
         if (suppressTotalDuration || document is null) return;
-        if (double.IsNaN(args.NewValue)) return;
-        document.SetDuration(args.NewValue);
+        if (DurationTextParser.TryParseSeconds(TotalDurationBox.Text, out var seconds) && seconds >= 0)
+        {
+            document.SetDuration(Math.Min(7200, seconds));
+        }
+        suppressTotalDuration = true;
+        try
+        {
+            TotalDurationBox.Text = FormatSecondsText(document.Duration);
+        }
+        finally
+        {
+            suppressTotalDuration = false;
+        }
+    }
+
+    private void Help_Click(object sender, RoutedEventArgs e)
+    {
+        var content = new StackPanel { Spacing = 14 };
+
+        content.Children.Add(BuildHelpGroup(
+            L10n.T("ed.helpGroupMouse"),
+            new (string, string)[]
+            {
+                (L10n.T("ed.actSelect"), L10n.T("ed.actSelectDesc")),
+                (L10n.T("ed.actMove"), L10n.T("ed.actMoveDesc")),
+                (L10n.T("ed.actResize"), L10n.T("ed.actResizeDesc")),
+                (L10n.T("ed.actBox"), L10n.T("ed.actBoxDesc")),
+                (L10n.T("ed.actInsert"), L10n.T("ed.actInsertDesc")),
+                (L10n.T("ed.actSeek"), L10n.T("ed.actSeekDesc")),
+            }));
+
+        content.Children.Add(BuildHelpGroup(
+            L10n.T("ed.helpGroupView"),
+            new (string, string)[]
+            {
+                (L10n.T("ed.actWheelV"), L10n.T("ed.actWheelVDesc")),
+                (L10n.T("ed.actWheelH"), L10n.T("ed.actWheelHDesc")),
+                (L10n.T("ed.actZoom"), L10n.T("ed.actZoomDesc")),
+                (L10n.T("ed.actExpand"), L10n.T("ed.actExpandDesc")),
+            }));
+
+        content.Children.Add(BuildHelpGroup(
+            L10n.T("ed.helpGroupKeys"),
+            new (string, string)[]
+            {
+                ("← / →", L10n.T("ed.keyArrowsLRDesc")),
+                ("Shift + ← / →", L10n.T("ed.keyShiftLRDesc")),
+                ("↑ / ↓", L10n.T("ed.keyArrowsUDDesc")),
+                ("Shift + ↑ / ↓", L10n.T("ed.keyShiftUDDesc")),
+                ("Delete", L10n.T("ed.keyDeleteDesc")),
+                ("Ctrl + A", L10n.T("ed.keyCtrlADesc")),
+                ("Ctrl + Z", L10n.T("ed.keyUndoDesc")),
+                ("Ctrl + Y", L10n.T("ed.keyRedoDesc")),
+                ("N", L10n.T("ed.keyNDesc")),
+                ("Esc", L10n.T("ed.keyEscDesc")),
+                ("Ctrl + O", L10n.T("ed.keyCtrlODesc")),
+                ("Ctrl + S", L10n.T("ed.keyCtrlSDesc")),
+                ("F11", L10n.T("ed.keyF11Desc")),
+            }));
+
+        var scroll = new ScrollViewer
+        {
+            Content = content,
+            MaxHeight = 620,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        var dialog = new ContentDialog
+        {
+            Title = L10n.T("ed.helpDialogTitle"),
+            Content = scroll,
+            CloseButtonText = L10n.T("common.ok"),
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 860.0;
+        dialog.Resources["ContentDialogMinWidth"] = 680.0;
+        _ = dialog.ShowAsync();
+    }
+
+    private static UIElement BuildHelpGroup(string title, (string Key, string Desc)[] rows)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            FontSize = 14,
+            Margin = new Thickness(0, 2, 0, 2),
+        });
+
+        var keyColWidth = LocalizationService.CurrentLanguage == "zh-CN" ? 186.0 : 212.0;
+        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 6 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(keyColWidth) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        for (var i = 0; i < rows.Length; i++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var keyBorder = new Border
+            {
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new TextBlock
+                {
+                    Text = rows[i].Key,
+                    FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.NoWrap,
+                },
+            };
+            var descBlock = new TextBlock
+            {
+                Text = rows[i].Desc,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                LineHeight = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            };
+            Grid.SetRow(keyBorder, i);
+            Grid.SetRow(descBlock, i);
+            Grid.SetColumn(descBlock, 1);
+            grid.Children.Add(keyBorder);
+            grid.Children.Add(descBlock);
+        }
+
+        panel.Children.Add(grid);
+        return panel;
     }
 
     private async Task ShowMessageAsync(string title, string message)
@@ -896,7 +1361,7 @@ public sealed partial class EditorPage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
     }

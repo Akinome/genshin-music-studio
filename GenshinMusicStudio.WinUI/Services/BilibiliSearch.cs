@@ -39,6 +39,8 @@ public sealed class BilibiliVideo : INotifyPropertyChanged
 
     public string Meta => $"{Author}  ·  {Duration}  ·  {BilibiliUtility.FormatPlay(Play)}";
 
+    public void NotifyMetaChanged() => OnPropertyChanged(nameof(Meta));
+
     /// <summary>与「成熟的原琴」曲库一致的命名：UP主 - 标题。</summary>
     public string SuggestedName => $"{Author} - {Title}";
 }
@@ -121,7 +123,7 @@ public static class BilibiliSearch
         var navData = nav.RootElement.GetProperty("data");
         if (!navData.TryGetProperty("wbi_img", out var wbi))
         {
-            throw new InvalidOperationException("B 站未返回 wbi 密钥，请稍后重试，或在上面配置一个 cookies.txt。");
+            throw new InvalidOperationException(L10n.T("svc.wbiMissing"));
         }
 
         var imgKey = BilibiliUtility.ExtractWbiKey(wbi.GetProperty("img_url").GetString());

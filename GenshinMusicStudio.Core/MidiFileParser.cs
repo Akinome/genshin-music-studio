@@ -74,7 +74,7 @@ public static class MidiFileParser
         var events = new List<MidiPlaybackEvent>();
         if (bytes.Length < 14 || bytes[0] != 'M' || bytes[1] != 'T' || bytes[2] != 'h' || bytes[3] != 'd')
         {
-            throw new InvalidOperationException("不是有效的 MIDI 文件。");
+            throw new InvalidOperationException(Localization.LocalizationService.T("svc.invalidMidi"));
         }
 
         var trackCount = ReadUInt16(bytes, 10);

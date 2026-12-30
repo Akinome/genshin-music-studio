@@ -62,10 +62,27 @@ public static class BilibiliUtility
     /// <param name="play">Raw play count.</param>
     /// <returns>A compact display string.</returns>
     public static string FormatPlay(long play)
+        => FormatPlay(play, Localization.LocalizationService.CurrentLanguage);
+
+    /// <summary>Formats a play count for the specified language tag (zh-CN, en-US or ja-JP).</summary>
+    public static string FormatPlay(long play, string? language)
     {
-        if (play >= 100_000_000) return (play / 100_000_000.0).ToString("0.0") + " 亿播放";
-        if (play >= 10_000) return (play / 10_000.0).ToString("0.0") + " 万播放";
-        return play + " 播放";
+        switch (Localization.LocalizationService.NormalizeLanguage(language))
+        {
+            case "en-US":
+                if (play >= 1_000_000_000) return (play / 1_000_000_000.0).ToString("0.0") + "B views";
+                if (play >= 1_000_000) return (play / 1_000_000.0).ToString("0.0") + "M views";
+                if (play >= 1_000) return (play / 1_000.0).ToString("0.0") + "K views";
+                return play + " views";
+            case "ja-JP":
+                if (play >= 100_000_000) return (play / 100_000_000.0).ToString("0.0") + " 億回再生";
+                if (play >= 10_000) return (play / 10_000.0).ToString("0.0") + " 万回再生";
+                return play + " 回再生";
+            default:
+                if (play >= 100_000_000) return (play / 100_000_000.0).ToString("0.0") + " 亿播放";
+                if (play >= 10_000) return (play / 10_000.0).ToString("0.0") + " 万播放";
+                return play + " 播放";
+        }
     }
 
     /// <summary>Strips Bilibili's search-result HTML and decodes entities.</summary>
@@ -150,7 +167,7 @@ public static class BilibiliUtility
             if (builder.Length == 32) break;
         }
 
-        if (builder.Length < 32) throw new InvalidOperationException("wbi 密钥长度不足，无法生成签名。");
+        if (builder.Length < 32) throw new InvalidOperationException(Localization.LocalizationService.T("svc.wbiShort"));
         return builder.ToString();
     }
 

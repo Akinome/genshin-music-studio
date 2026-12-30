@@ -5,18 +5,19 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:services="using:GenshinMusicStudio_WinUI.Services"
     mc:Ignorable="d">
     <ScrollViewer x:Name="LibraryScroll">
         <StackPanel Padding="24,18,24,24" Spacing="14">
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="我的谱库" />
-                    <TextBlock Text="管理谱库目录，支持添加、删除、设为默认和迁移" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="我的谱库" services:Loc.Text="lib.title" />
+                    <TextBlock Text="管理谱库目录，支持添加、删除、设为默认和迁移" services:Loc.Text="lib.subtitle" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button Click="Refresh_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" /><TextBlock Text="刷新" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" /><TextBlock Text="刷新" services:Loc.Text="lib.refresh" /></StackPanel>
                     </Button>
                 </StackPanel>
             </Grid>
@@ -25,9 +26,9 @@
                 <StackPanel Spacing="10">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="谱库管理" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="谱库管理" FontWeight="SemiBold" VerticalAlignment="Center" services:Loc.Text="lib.manage" />
                         <Button Grid.Column="1" Click="AddLibrary_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE710;" /><TextBlock Text="添加目录" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE710;" /><TextBlock Text="添加目录" services:Loc.Text="lib.addFolder" /></StackPanel>
                         </Button>
                     </Grid>
                     <StackPanel x:Name="LibraryPanel" Spacing="6" />
@@ -36,18 +37,18 @@
 
             <Border Padding="16" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="模型评估" FontWeight="SemiBold" />
-                    <TextBlock Text="选择人工参考 MIDI 和模型生成 MIDI，计算 Note F1、Onset、Pitch 和时长比例。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="模型评估" FontWeight="SemiBold" services:Loc.Text="lib.modelEval" />
+                    <TextBlock Text="选择人工参考 MIDI 和模型生成 MIDI，计算 Note F1、Onset、Pitch 和时长比例。" services:Loc.Text="lib.modelEvalDesc" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Grid ColumnSpacing="8" RowSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <TextBlock Text="参考 MIDI" VerticalAlignment="Center" />
-                        <TextBox x:Name="ReferenceBox" Grid.Column="1" PlaceholderText="人工谱 / Ground Truth" />
-                        <Button Grid.Column="2" Content="选择" Click="BrowseReference_Click" />
-                        <TextBlock Grid.Row="1" Text="生成 MIDI" VerticalAlignment="Center" />
+                        <TextBlock Text="参考 MIDI" VerticalAlignment="Center" services:Loc.Text="lib.refMidi" />
+                        <TextBox x:Name="ReferenceBox" Grid.Column="1" PlaceholderText="人工谱 / Ground Truth" services:Loc.Placeholder="lib.refPlaceholder" />
+                        <Button Grid.Column="2" Content="选择" services:Loc.Content="common.select" Click="BrowseReference_Click" />
+                        <TextBlock Grid.Row="1" Text="生成 MIDI" VerticalAlignment="Center" services:Loc.Text="lib.predMidi" />
                         <TextBox x:Name="PredictionBox" Grid.Row="1" Grid.Column="1" PlaceholderText="raw / optimized / genshin" />
-                        <Button Grid.Row="1" Grid.Column="2" Content="选择" Click="BrowsePrediction_Click" />
-                        <Button x:Name="EvaluateButton" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Content="开始评估" Style="{StaticResource AccentButtonStyle}" Click="Evaluate_Click" HorizontalAlignment="Left" />
+                        <Button Grid.Row="1" Grid.Column="2" Content="选择" services:Loc.Content="common.select" Click="BrowsePrediction_Click" />
+                        <Button x:Name="EvaluateButton" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Content="开始评估" services:Loc.Content="lib.startEval" Style="{StaticResource AccentButtonStyle}" Click="Evaluate_Click" HorizontalAlignment="Left" />
                     </Grid>
                 </StackPanel>
             </Border>

@@ -1,3 +1,4 @@
+﻿using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -28,8 +29,21 @@ public sealed partial class PerformancePage : Page
         keyboard.KeyReleased += OnKeyReleased;
     }
 
+    private void OnLanguageChanged(string language)
+    {
+        if (!IsLoaded) return;
+        InstrumentCatalog.RefreshLabels(AudioBox);
+        UpdateHintText();
+    }
+
     private void PerformancePage_Loaded(object sender, RoutedEventArgs e)
     {
+        KeyDown -= PerformancePage_KeyDown;
+        KeyDown += PerformancePage_KeyDown;
+        KeyUp -= PerformancePage_KeyUp;
+        KeyUp += PerformancePage_KeyUp;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         AudioBox.SelectionChanged -= AudioBox_SelectionChanged;
         LoadAudioOptions();
         VolumeSlider.ValueChanged -= VolumeSlider_ValueChanged;
@@ -55,56 +69,18 @@ public sealed partial class PerformancePage : Page
         focusTimer?.Stop();
         KeyDown -= PerformancePage_KeyDown;
         KeyUp -= PerformancePage_KeyUp;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
     }
-
-    private static readonly Dictionary<string, string> InstrumentNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Lyre"] = "风物之诗琴",
-        ["DunDun"] = "荒泷·盛世豪鼓",
-        ["BanquetDrum"] = "绮筵之鼓",
-        ["Zither"] = "镜花之琴",
-        ["Old-Zither"] = "镜花之琴(旧版)",
-        ["DjemDjemDrum"] = "聚聚鼓",
-        ["Vintage-Lyre"] = "老旧的诗琴",
-        ["NightwindHorn"] = "晚风圆号",
-        ["Vodyanitsa"] = "沃雅妮莎",
-        ["HarmonicKey"] = "谐律键琴",
-        ["Ukulele"] = "悠可琴",
-        ["LingeringEuphonia"] = "余音",
-        ["LeapingSpiritPiano"] = "跃律琴",
-    };
 
     private void LoadAudioOptions()
     {
-        AudioBox.Items.Clear();
-        AudioBox.Items.Add(new ComboBoxItem { Content = "Windows 合成器", Tag = "" });
-        var instrumentsDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Instruments");
-        if (Directory.Exists(instrumentsDir))
-        {
-            foreach (var folder in Directory.EnumerateDirectories(instrumentsDir)
-                .OrderBy(p => InstrumentNames.TryGetValue(Path.GetFileName(p), out var mapped) ? mapped : Path.GetFileName(p), StringComparer.CurrentCulture))
-            {
-                var name = Path.GetFileName(folder);
-                var display = InstrumentNames.TryGetValue(name, out var mapped) ? mapped : name;
-                AudioBox.Items.Add(new ComboBoxItem { Content = display, Tag = folder });
-            }
-        }
-        var instrumentsRoot = Path.Combine(AppContext.BaseDirectory, "Assets", "Instruments");
-        var selectedFolder = AudioInstrumentDefaults.Resolve(
+        var previousTag = (AudioBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        AudioBox.SelectionChanged -= AudioBox_SelectionChanged;
+        InstrumentCatalog.Populate(AudioBox);
+        var selectedFolder = previousTag ?? AudioInstrumentDefaults.Resolve(
             AppSettings.Load().AudioInstrument,
-            instrumentsRoot);
-        AudioBox.SelectedIndex = 0;
-        if (selectedFolder.Length > 0)
-        {
-            foreach (var item in AudioBox.Items.OfType<ComboBoxItem>())
-            {
-                if (string.Equals(item.Tag?.ToString(), selectedFolder, StringComparison.OrdinalIgnoreCase))
-                {
-                    AudioBox.SelectedItem = item;
-                    break;
-                }
-            }
-        }
+            InstrumentCatalog.InstrumentsRoot);
+        InstrumentCatalog.SelectFolder(AudioBox, selectedFolder);
         AudioBox.SelectionChanged += AudioBox_SelectionChanged;
         UpdateHintText();
     }
@@ -113,9 +89,9 @@ public sealed partial class PerformancePage : Page
     {
         HintText.Text = IsDrumLayout()
             ? App.Instruments.Layout.DrumPadCount == 1
-                ? "点击琴键或使用电脑键盘弹奏：A/L 咔，S/K 咚（A、S、K、L 一排四键）。"
-                : "点击琴键或使用电脑键盘弹奏：左组 Q/W/A/S，右组 I/O/K/L。"
-            : "点击琴键或使用电脑键盘弹奏（QWERTYU / ASDFGHJ / ZXCVBNM）。";
+                ? L10n.T("perf.hintDrum4")
+                : L10n.T("perf.hintDrum8")
+            : L10n.T("perf.hint21");
     }
 
     private async void AudioBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -152,7 +128,7 @@ public sealed partial class PerformancePage : Page
         catch (Exception ex)
         {
             App.Player.SetInstrument(null, sequence);
-            _ = ShowMessageAsync("乐器加载失败", ex.Message);
+            _ = ShowMessageAsync(L10n.T("common.instrumentLoadFailed"), ex.Message);
         }
         var settings = AppSettings.Load();
         settings.AudioInstrument = folder;
@@ -306,7 +282,7 @@ public sealed partial class PerformancePage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
     }

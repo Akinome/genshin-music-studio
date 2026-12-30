@@ -44,7 +44,16 @@ public sealed class GameInputGuardService : IDisposable
     public int SampleCount => guard.Signature?.Points.Count ?? 0;
 
     /// <summary>当前状态描述，变化时通过 <see cref="StatusChanged"/> 通知界面。</summary>
-    public string Status { get; private set; } = "未开启";
+    public string Status { get; private set; } = L10n.T("play.guardIdle");
+
+    private string statusKey = "play.guardIdle";
+    private object?[] statusArgs = Array.Empty<object?>();
+
+    public void RefreshLanguage()
+    {
+        var localized = statusKey.Length == 0 ? statusArgs.Length > 0 ? (string?)statusArgs[0] : "" : L10n.F(statusKey, statusArgs);
+        SetStatusRaw(localized!);
+    }
 
     /// <summary>状态变化事件，在任意线程触发。</summary>
     public event Action<string>? StatusChanged;
@@ -85,7 +94,7 @@ public sealed class GameInputGuardService : IDisposable
             if (player.GameOutput is not GameKeySender sender) return;
             if (!sender.HasWindow && !sender.RefreshWindow())
             {
-                Pause("未找到原神窗口，已暂停并松开按键");
+                PauseKey("play.guardNoWindow");
                 return;
             }
 
@@ -109,12 +118,12 @@ public sealed class GameInputGuardService : IDisposable
             var ratio = guard.Signature.MatchRatio(observed);
             if (guard.Check(ratio) == GuardDecision.Pause)
             {
-                Pause($"检测到演奏界面已关闭（匹配度 {ratio:P0}），已暂停并松开按键");
+                PauseKey("play.guardUiClosed", ratio);
             }
         }
         catch (Exception ex)
         {
-            Log("守卫检测异常：" + ex.Message);
+            Log(L10n.F("play.guardError", ex.Message));
         }
     }
 
@@ -126,7 +135,7 @@ public sealed class GameInputGuardService : IDisposable
     {
         if (sampleAttempts >= MaxSampleAttempts)
         {
-            SetStatus("自动取样失败：请在乐器界面打开时播放");
+            SetStatusKey("play.guardSampleFailed");
             return;
         }
 
@@ -134,7 +143,7 @@ public sealed class GameInputGuardService : IDisposable
         var sample = sampler.Capture();
         if (sample.Signature is null)
         {
-            SetStatus("读取不到原神画面，正在重试");
+            SetStatusKey("play.guardScreenReadFail");
             return;
         }
 
@@ -142,32 +151,41 @@ public sealed class GameInputGuardService : IDisposable
         if (sample.Blank)
         {
             sampleAttempts--;
-            SetStatus("读取到的画面是空白，等待原神可见…");
+            SetStatusKey("play.guardScreenBlank");
             return;
         }
 
         if (!sample.LooksLikeButton)
         {
-            SetStatus($"取样自检未通过（{sampleAttempts}/{MaxSampleAttempts}）：请确认乐器界面已打开");
+            SetStatusKey("play.guardSampleRetry", sampleAttempts, MaxSampleAttempts);
             return;
         }
 
         guard.Arm(sample.Signature);
         sampleAttempts = 0;
-        Log($"自动取样成功，{sample.Signature.Points.Count} 个点");
-        SetStatus($"已取样 {sample.Signature.Points.Count} 个点，退出乐器界面会自动暂停");
+        Log($"Auto-sampled {sample.Signature.Points.Count} points");
+        SetStatusKey("play.guardSampled", sample.Signature.Points.Count);
     }
 
-    private void Pause(string reason)
+    private void PauseKey(string key, params object?[] args)
     {
         guard.Reset();
-        Log("守卫 " + reason);
-        SetStatus(reason);
+        Log("Guard " + key);
+        statusKey = key;
+        statusArgs = args;
+        SetStatusRaw(L10n.F(key, args));
         // MidiPlayer.Pause 内部会 ReleaseAll，松开所有仍按住的琴键。
         player.Pause();
     }
 
-    private void SetStatus(string status)
+    private void SetStatusKey(string key, params object?[] args)
+    {
+        statusKey = key;
+        statusArgs = args;
+        SetStatusRaw(L10n.F(key, args));
+    }
+
+    private void SetStatusRaw(string status)
     {
         Status = status;
         StatusChanged?.Invoke(status);

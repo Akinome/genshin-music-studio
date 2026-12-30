@@ -43,7 +43,7 @@ public sealed class KeyboardVisualization : IMidiVisualization
     public string Name => DisplayNameFor(layout);
 
     public static string DisplayNameFor(InstrumentLayout? instrumentLayout)
-        => $"{instrumentLayout?.KeyCount ?? 21}键键盘";
+        => L10n.F("layout.keyboardCount", instrumentLayout?.KeyCount ?? 21);
 
     private bool IsDarkTheme => Application.Current.RequestedTheme == ApplicationTheme.Dark;
 

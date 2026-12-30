@@ -41,6 +41,12 @@ public sealed class AppSettingsData
 
     /// <summary>True when out-of-range notes are folded onto the nearest key during playback.</summary>
     [JsonPropertyName("auto_fold")] public bool? AutoFold { get; set; }
+
+    /// <summary>True when MIDI conversion picks a key signature that minimizes black keys.</summary>
+    [JsonPropertyName("auto_transpose")] public bool? AutoTranspose { get; set; }
+
+    /// <summary>UI language tag ("zh-CN", "en-US" or "ja-JP"); null defaults to Simplified Chinese.</summary>
+    [JsonPropertyName("language")] public string? Language { get; set; }
 }
 
 /// <summary>One folder shown in the user's sheet library.</summary>

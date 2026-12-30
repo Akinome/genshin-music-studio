@@ -31,7 +31,7 @@ public static class VisualTranscriptionService
     private static Result Transcribe(string videoPath, string? audioPath, Action<string>? log,
         CancellationToken cancellationToken)
     {
-        if (!File.Exists(videoPath)) throw new FileNotFoundException("找不到视频文件：" + videoPath);
+        if (!File.Exists(videoPath)) throw new FileNotFoundException(L10n.F("vis.videoNotFound", videoPath));
 
         // OpenCvSharp marshals the file name through the ANSI code page, so paths holding
         // characters outside it (Japanese kana, emoji, ...) never open. When the direct open
@@ -48,14 +48,14 @@ public static class VisualTranscriptionService
                         "genshin-visual-" + Guid.NewGuid().ToString("n")[..8]);
                     Directory.CreateDirectory(tempDirectory);
                     decodePath = Path.Combine(tempDirectory, "source" + AsciiExtension(videoPath));
-                    log?.Invoke("视频路径包含特殊字符，正在复制到临时目录后识别…");
+                    log?.Invoke(L10n.T("vis.copyTemp"));
                     try
                     {
                         File.Copy(videoPath, decodePath);
                     }
                     catch (Exception copyError)
                     {
-                        throw new InvalidOperationException("无法打开视频文件：" + videoPath, copyError);
+                        throw new InvalidOperationException(L10n.F("vis.cannotOpenVideo", videoPath), copyError);
                     }
                 }
             }
@@ -93,20 +93,18 @@ public static class VisualTranscriptionService
         using (var probe = new VideoCapture(videoPath))
         {
             if (!probe.IsOpened())
-                throw new InvalidOperationException("无法打开视频文件（格式不受支持或文件已损坏）：" + videoPath);
+                throw new InvalidOperationException(L10n.F("vis.cannotOpenVideoCorrupt", videoPath));
             fps = probe.Fps;
             if (fps <= 1 || fps > 240) fps = 30;
             width = probe.FrameWidth;
             height = probe.FrameHeight;
         }
-        if (width < 320 || height < 180) throw new InvalidOperationException("视频分辨率过低，无法识别按键。");
+        if (width < 320 || height < 180) throw new InvalidOperationException(L10n.T("vis.resolutionTooLow"));
 
         var grid = MeasureKeyGrid(videoPath, width, height, log, cancellationToken) ??
                    DefaultKeyGrid(width, height);
         var rowYs = Enumerable.Range(0, grid.Xs.Length / 7).Select(row => grid.Ys[row * 7]);
-        log?.Invoke($"视觉扒谱：{width}x{height} @ {fps:F1}fps，" +
-                    $"{grid.Xs.Length / 7} 排 {grid.Xs.Length} 键，键位{(grid.Measured ? "自动识别" : "默认模板")}" +
-                    $"（行 {string.Join("/", rowYs)}，采样半径 {grid.PatchHalfX}），键位只定位一次，开始逐帧检测…");
+        log?.Invoke(L10n.F("vis.gridInfo", width, height, fps, grid.Xs.Length / 7, grid.Xs.Length, (grid.Measured ? L10n.T("vis.gridMeasured") : L10n.T("vis.gridTemplate")), string.Join("/", rowYs), grid.PatchHalfX));
 
         var crop = CreateKeyCrop(width, height, grid);
         FrameStatistics? fastStatistics = null;
@@ -121,14 +119,14 @@ public static class VisualTranscriptionService
         }
         catch (Exception ex)
         {
-            log?.Invoke("FFmpeg 高速解码失败，回退到 OpenCV（速度较慢）：" + ex.Message);
+            log?.Invoke(L10n.F("vis.ffmpegFallbackCv", ex.Message));
         }
 
         var statistics = fastStatistics;
         if (statistics is null)
         {
             if (NativeAudioTools.FindTool("ffmpeg") is null)
-                log?.Invoke("未找到 FFmpeg，回退到 OpenCV 解码（速度较慢）…");
+                log?.Invoke(L10n.T("vis.ffmpegMissingCv"));
             statistics = ReadFrameStatisticsWithOpenCv(videoPath, width, height, fps, grid, log,
                 cancellationToken);
         }
@@ -139,10 +137,10 @@ public static class VisualTranscriptionService
         var duration = times.Count == 0 ? 0 : times[^1];
         var notes = VisualKeyTranscription.DetectNotes(times, means, deviations, grid.Pitches,
             statistics.HoldBrightness);
-        log?.Invoke($"按键识别完成：{notes.Count} 个音符。");
+        log?.Invoke(L10n.F("vis.detectDone", notes.Count));
         if (notes.Count == 0)
         {
-            throw new InvalidOperationException("没有识别到按键高亮。请确认视频是全屏原琴演奏画面（两排或三排键，1080p 效果最佳）。");
+            throw new InvalidOperationException(L10n.T("vis.noHighlights"));
         }
 
         var appliedShift = 0.0;
@@ -151,7 +149,7 @@ public static class VisualTranscriptionService
         {
             try
             {
-                log?.Invoke("正在用音频校准画面与声音的时间差…");
+                log?.Invoke(L10n.T("vis.aligningAudio"));
                 var samples = NativeAudioTools.DecodeToMono22050Async(audioPath, cancellationToken)
                     .GetAwaiter().GetResult();
                 (appliedShift, alignmentScore) = VisualAudioAlignment.EstimateShift(samples, notes, AlignmentShifts);
@@ -159,7 +157,7 @@ public static class VisualTranscriptionService
                 {
                     notes = VisualKeyTranscription.ShiftNotes(notes, appliedShift);
                 }
-                log?.Invoke($"音频校准：时移 {appliedShift:F3}s，音高确认率 {alignmentScore:P0}。");
+                log?.Invoke(L10n.F("vis.audioAligned", appliedShift, alignmentScore));
             }
             catch (OperationCanceledException)
             {
@@ -167,7 +165,7 @@ public static class VisualTranscriptionService
             }
             catch (Exception ex)
             {
-                log?.Invoke("音频校准失败（不影响结果）：" + ex.Message);
+                log?.Invoke(L10n.F("vis.audioAlignFailed", ex.Message));
             }
         }
 
@@ -224,7 +222,7 @@ public static class VisualTranscriptionService
 
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
-            throw new InvalidOperationException("无法启动 FFmpeg 解码进程。");
+            throw new InvalidOperationException(L10n.T("vis.ffmpegStartFailed"));
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
         using var cancellationRegistration = cancellationToken.Register(() => NativeAudioTools.KillTree(process));
 
@@ -268,13 +266,13 @@ public static class VisualTranscriptionService
                 AddCropFrameStatistics(times, means, deviations, holdBrightness, grayPixels, bluePixels,
                     crop, fps, grid);
                 if (times.Count % 300 == 0)
-                    log?.Invoke($"已分析 {times.Count / fps:F0} 秒…");
+                    log?.Invoke(L10n.F("vis.analyzedSeconds", times.Count / fps));
             }
 
             process.WaitForExit();
             var error = errorTask.GetAwaiter().GetResult();
             if (process.ExitCode != 0)
-                throw new InvalidOperationException("FFmpeg 解码失败：" + error);
+                throw new InvalidOperationException(L10n.F("vis.ffmpegDecodeFailed", error));
             return new FrameStatistics(times, means, deviations, holdBrightness);
         }
         catch
@@ -289,7 +287,7 @@ public static class VisualTranscriptionService
     {
         using var capture = new VideoCapture(videoPath);
         if (!capture.IsOpened())
-            throw new InvalidOperationException("无法打开视频文件（格式不受支持或文件已损坏）：" + videoPath);
+            throw new InvalidOperationException(L10n.F("vis.cannotOpenVideoCorrupt", videoPath));
         using var frame = new Mat();
         using var grayFrame = new Mat();
         var times = new List<double>();
@@ -319,7 +317,7 @@ public static class VisualTranscriptionService
             AddFrameStatistics(times, means, deviations, holdBrightness, grayPixels, bluePixels!,
                 width, height, fps, grid);
             if (times.Count % 300 == 0)
-                log?.Invoke($"已分析 {times.Count / fps:F0} 秒…");
+                log?.Invoke(L10n.F("vis.analyzedSeconds", times.Count / fps));
         }
         return new FrameStatistics(times, means, deviations, holdBrightness);
     }
@@ -581,7 +579,7 @@ public static class VisualTranscriptionService
 
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
-            throw new InvalidOperationException("无法启动 FFmpeg 键位采样。");
+            throw new InvalidOperationException(L10n.T("vis.ffmpegSampleStartFailed"));
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
         using var cancellationRegistration = cancellationToken.Register(() => NativeAudioTools.KillTree(process));
 
@@ -629,7 +627,7 @@ public static class VisualTranscriptionService
             process.WaitForExit();
             var error = errorTask.GetAwaiter().GetResult();
             if (process.ExitCode != 0)
-                throw new InvalidOperationException("FFmpeg 键位采样失败：" + error);
+                throw new InvalidOperationException(L10n.F("vis.ffmpegSampleFailed", error));
             return bestGrid is null ? null : new GridCandidate(bestGrid, bestFrameIndex);
         }
         catch (OperationCanceledException)
@@ -640,7 +638,7 @@ public static class VisualTranscriptionService
         catch (Exception ex)
         {
             NativeAudioTools.KillTree(process);
-            log?.Invoke("FFmpeg 键位采样失败，回退到 OpenCV：" + ex.Message);
+            log?.Invoke(L10n.F("vis.ffmpegSampleFallbackCv", ex.Message));
             return null;
         }
     }

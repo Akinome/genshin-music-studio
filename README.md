@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="GenshinMusicStudio.WinUI/Assets/app_icon.png" width="144" alt="Genshin Music Studio icon">
 </p>
 
@@ -32,7 +32,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 release\GenshinMusicStudio-win-x64\GenshinMusicStudio.WinUI.exe
 ```
 
-也可以双击根目录的 `启动软件.cmd`；如果还没有发布目录，它会自动构建后再启动。
+发布目录根目录只保留启动器、说明和许可证文件，程序、DLL、语言资源和内置模型统一位于 `app` 子目录。
+请完整解压，不要单独移动根目录的启动器或删除 `app`。
+也可以双击源码根目录的 `启动软件.cmd`；如果还没有发布目录，它会自动构建后再启动。
 构建脚本还会生成 `release\GenshinMusicStudio-win-x64.zip`，这就是发布包。
 
 ## 功能概览
@@ -43,16 +45,20 @@ Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
 - 在软件内直接搜索 Bilibili 视频（带封面预览），关键词可默认追加「原琴」，选中结果一键扒谱
 - **视觉扒谱**：识别原琴演奏视频画面中的 14 / 21 键高亮，直接还原演奏按键为 MIDI，并自动校准音画时间差
 - 生成可直接用于原神自动弹奏 / 自动演奏工具的单音琴谱 MIDI（和弦拆琶音、限制在风物之诗琴音域）
-- 使用多种模型进行 AI 扒谱
+- 使用内置 Basic Pitch ONNX 模型进行 AI 扒谱（C# 原生推理，无需 Python）
+- 转原神 MIDI 时默认开启「自动移调减少黑键」：整曲先移到最贴近 C 大调的调，再映射到 21 个白键
 - 输出 `raw / optimized / genshin` 三份 MIDI
 - 对 MIDI 做节拍量化、调性修正、碎片音合并和主旋律提取
 - 将结果折叠到原神风物之诗琴音域
 - 对比不同模型与人工谱的 Note F1、Onset 和 Pitch 指标
 - 管理谱库目录：添加、删除、设为默认谱库，并把 MIDI 迁移到新位置
-- 在环境页查看各模型安装状态，并按模型组选择性安装
+- 发布包内置 yt-dlp，缺失 ffmpeg 时可在软件内一键安装/更新，下载前缺少工具会自动弹窗提醒
+- 在「设置」页查看 yt-dlp / ffmpeg（含版本号）与内置模型状态，并一键安装或更新工具
+- 多语言界面：在「设置」→「语言」可切换简体中文、English、日本語，即时生效并自动保存（不影响编辑页未保存内容）
 - 应用内播放：独立播放页，瀑布流和 21 键键盘两种可视化模式
 - 21 键键盘模式使用原神游戏采样的 13 种乐器发声，键位随演奏点亮
 - 播放页查看 MIDI 在 21 键风物之诗琴上的可播率
+- MIDI 编辑页：拖动移动音符、拖右端改时长、全曲时长调整（支持输入秒数、`1:30`、`1m30s`、`90s` 自动换算）、框选/新建音符、快捷键编辑、可折叠/展开谱面与带播放线的试听
 
 > AI 扒谱结果取决于音频质量、混音复杂度、模型和参数。项目不承诺所有歌曲都能 100% 还原。
 
@@ -83,9 +89,9 @@ Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
 |---|---|
 | ![播放](docs/images/player.png) | ![演奏](docs/images/performance.png) |
 
-| 谱库与模型评估 | 环境与安装 |
+| 谱库与模型评估 | 设置 |
 |---|---|
-| ![谱库](docs/images/library.png) | ![环境与安装](docs/images/environment.png) |
+| ![谱库](docs/images/library.png) | ![设置](docs/images/environment.png) |
 
 ## 应用内 B 站搜索
 
@@ -117,16 +123,19 @@ Genshin Music Studio 是一个 WinUI 3 桌面应用，用于：
 - 30fps 视频下极快连打（间隔小于 33ms）可能漏检
 - 音符时长按按键高亮起点到释放帧估算；起音闪光消失后，软件会继续跟踪键体颜色，直到按键真正释放，因此圆号等需要长按的乐器也能保留持续时长；30fps 下单帧高亮约为 0.033s
 
-## 支持的模型
+## AI 扒谱模型
 
-| 模型 | 适用场景 | 运行方式 |
-|---|---|---|
-| Basic Pitch ONNX | 通用复音、快速处理 | C# 原生 ONNX Runtime，无 Python/TensorFlow |
-| Piano Transcription | 纯钢琴、钢琴翻奏 | PyTorch CPU |
-| Demucs 伴奏 + Piano | 器乐、钢琴与伴奏 | Demucs 分离后钢琴转录 |
-| Demucs 人声 + CREPE | 人声主旋律 | 分离 + 单音音高跟踪 |
-| CREPE | 独奏、哼唱、单音旋律 | PyTorch CPU |
-| librosa pyin | 轻量旋律兜底 | librosa |
+AI 扒谱只保留并内置 **Basic Pitch ONNX**（Spotify 开源复音模型）：
+
+- 直接通过 C# + ONNX Runtime 推理，不需要 Python、PyTorch、TensorFlow 或 uv
+- 采用批量窗口推理（Batch=4），并降低了默认最短音符长度限制，减少长音/短音被截断的情况
+- Piano Transcription、Demucs、CREPE、librosa pyin 以及 Python 后端已全部移除
+
+黑键处理：Basic Pitch 能识别全部 88 键（含黑键），`raw` 和 `optimized` MIDI 保留原始音高；
+原神 21 键乐器只有白键，因此最终 `genshin` MIDI 在「自动移调减少黑键」开启时，会按时长加权在 -6~+5 半音中选择黑键最少的移调量（例如 D 大调整体降 2 个半音变为 C 大调），
+再折叠到 C3–B5 并把少量剩余黑键就近吸附到白键。该选项可在下载页/本地页的「转换选项」中关闭。
+
+有完整原琴键盘画面的视频，仍推荐优先使用「视觉扒谱」，直接还原按键。
 
 ## 应用内播放
 
@@ -189,36 +198,19 @@ GenshinMusicStudio-win-x64.zip
 
 双击 `GenshinMusicStudio.WinUI.exe` 运行。
 
-基础 ONNX 扒谱不需要 Python。下载功能需要系统已安装：
-
 ```text
-yt-dlp
-ffmpeg
+GenshinMusicStudio-win-x64/
+├── GenshinMusicStudio.WinUI.exe  启动入口
+├── README.txt                    使用说明
+├── LICENSE                       许可证
+├── THIRD_PARTY_NOTICES.md        第三方说明
+└── app/                          程序、依赖、语言资源、乐器采样及内置模型
 ```
 
-## 可选高级模型
-
-钢琴、Demucs 和 CREPE 需要独立 Python 3.11 环境。
-
-环境页会显示每个模型的安装状态（已安装/未安装）。点击“使用 uv 安装/更新 AI 环境”前，
-可以先勾选需要的模型组（基础组、钢琴组、Demucs 组、CREPE 组），PyTorch 只会安装一次。
-
-也可以双击发布包中的：
-
-```text
-install_ai_env_uv.bat
-```
-
-或手动执行：
-
-```powershell
-uv venv --python 3.11 .venv-ai
-uv pip install --python .venv-ai\Scripts\python.exe torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-uv pip install --python .venv-ai\Scripts\python.exe -U yt-dlp librosa soundfile "setuptools<81"
-uv pip install --python .venv-ai\Scripts\python.exe piano_transcription_inference demucs torchcrepe
-```
-
-高级模型依赖体积较大，且当前默认使用 CPU 推理。Demucs 和 CREPE 处理长歌曲会明显慢于 Basic Pitch。
+基础 ONNX 扒谱不需要 Python，发布包已内置独立版 `yt-dlp`（位于 `app/tools/yt-dlp.exe`）。
+`ffmpeg` 不随包分发以控制体积：首次使用链接下载时若缺少 ffmpeg（或 yt-dlp），软件会弹出提醒并提供「立即安装」，
+也可在「设置」页点击「安装/更新 yt-dlp」「安装/更新 ffmpeg」手动安装。自动安装的工具放在
+`%LOCALAPPDATA%\GenshinMusicStudio\tools`（无需管理员权限），查找优先级高于内置版本和系统 PATH。
 
 ## 从源码构建
 
@@ -226,7 +218,6 @@ uv pip install --python .venv-ai\Scripts\python.exe piano_transcription_inferenc
 
 - Windows 10 1809 或更高版本
 - .NET 8 SDK
-- Python 3.11 与 uv，用于高级模型
 
 构建可运行发布目录：
 
@@ -330,35 +321,6 @@ powershell -ExecutionPolicy Bypass -File scripts\check-coverage.ps1
 
 脚本使用 Coverlet 生成 Cobertura 报告；当前核心库覆盖率明显高于 80%，门槛不通过时脚本会返回失败。
 
-## 命令行工具
-
-基础 MIDI 转换：
-
-```powershell
-python backend\midi_to_genshin.py 你的歌曲.mid
-```
-
-输出：
-
-```text
-你的歌曲_genshin.mid
-```
-
-模型评估：
-
-```powershell
-python backend\model_evaluator.py 人工参考.mid 模型输出.mid
-```
-
-可选环境变量：
-
-```powershell
-$env:GENSHIN_PLAYABLE_DIR = "D:\Music\成熟的原琴"
-$env:GENSHIN_BACKUP_DIR = "D:\Music\不可播备份"
-```
-
-未设置时，批量分析工具会使用项目下的 `示例谱库` 目录。
-
 ## 项目结构
 
 ```text
@@ -369,9 +331,8 @@ $env:GENSHIN_BACKUP_DIR = "D:\Music\不可播备份"
 ├── GenshinMusicStudio.WinUI/   WinUI 3 原生应用
 ├── GenshinMusicStudio.Core/    可测试的 MIDI、布局、编曲与设置逻辑
 ├── GenshinMusicStudio.Core.Tests/  xUnit 单元测试与覆盖场景
-├── backend/                    Python 后端、模型调用与转换流水线
-├── tools/                      批量处理、诊断、原型和图标生成工具
-├── scripts/                    开发和 AI 环境安装脚本
+├── tools/                      MIDI 诊断、视觉扒谱原型与图标生成工具
+├── scripts/                    开发辅助脚本
 ├── samples/                    示例 MIDI
 ├── packaging/                  Release 打包脚本
 ├── docs/images/                README 截图
@@ -380,11 +341,9 @@ $env:GENSHIN_BACKUP_DIR = "D:\Music\不可播备份"
 
 ## 已知限制
 
-- 当前没有 NVIDIA GPU 加速路径
-- Demucs、CREPE 和钢琴模型在 CPU 上较慢
+- Basic Pitch 当前使用 CPU 推理，无 NVIDIA GPU 加速路径
 - 复杂混音、混响重的录音和现场版本更容易识别错误
-- MT3 和 Omnizart 暂未集成
-- yt-dlp 和 ffmpeg 需要单独安装
+- 发布包已内置 yt-dlp；ffmpeg 体积较大未内置，可在软件内一键下载安装（也可使用系统已安装的 ffmpeg）
 
 ## 关键词
 
@@ -396,6 +355,5 @@ $env:GENSHIN_BACKUP_DIR = "D:\Music\不可播备份"
 
 - Basic Pitch：Spotify，Apache-2.0
 - BetterGI：UI 结构与视觉风格参考，GPL-3.0
-- Demucs、torchcrepe、librosa、piano_transcription_inference 等以运行时依赖形式使用
 
 更多信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

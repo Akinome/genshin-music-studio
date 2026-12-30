@@ -5,102 +5,97 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:services="using:GenshinMusicStudio_WinUI.Services"
     mc:Ignorable="d">
     <ScrollViewer>
         <StackPanel Padding="24,18,24,24" Spacing="14">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="本地文件" />
-            <TextBlock Text="直接处理本地音频、视频或 MIDI 文件。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="本地文件" services:Loc.Text="local.title" />
+            <TextBlock Text="直接处理本地音频、视频或 MIDI 文件。" services:Loc.Text="local.subtitle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <InfoBar x:Name="FfmpegWarningBar" IsOpen="False" IsClosable="True" Severity="Warning"
+                     Title="缺少 ffmpeg" services:Loc.Title="local.ffmpegMissingTitle" Message="本地音频/视频解码需要 ffmpeg。" services:Loc.Message="local.ffmpegMissingMsg">
+                <InfoBar.ActionButton>
+                    <Button Content="一键安装" services:Loc.Content="dl.installOneClick" Click="InstallFfmpeg_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="两种扒谱方式怎么选？" FontWeight="SemiBold" />
+                    <TextBlock Text="两种扒谱方式怎么选？" FontWeight="SemiBold" services:Loc.Text="mode.chooseTitle" />
                     <Grid ColumnSpacing="20">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Spacing="4">
-                            <TextBlock Text="AI 扒谱（听声音）" FontWeight="SemiBold" />
+                            <TextBlock Text="AI 扒谱（听声音）" FontWeight="SemiBold" services:Loc.Text="mode.aiTitle" />
                             <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="用模型从音频推断音高、起止时间。适合本地音频、普通视频、钢琴录音、人声或哼唱；没有原琴键盘画面也能处理。受混音、噪声和模型影响，可能错音、漏音或多音，无法保证与演示按键完全一致，后续还要转换成原神可演奏 MIDI。" />
+                                       Text="AI" services:Loc.Text="mode.aiDescLocal" />
                             <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="选 AI：只有音频、没有键盘画面，或想扒原曲而不是复刻演示时。" />
+                                       Text="选 AI" services:Loc.Text="mode.aiWhenLocal" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="4">
-                            <TextBlock Text="视觉扒谱（看画面）" FontWeight="SemiBold" />
+                            <TextBlock Text="视觉扒谱（看画面）" FontWeight="SemiBold" services:Loc.Text="mode.visualTitle" />
                             <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="不识别声音，直接读取全屏原琴 14 / 21 键的高亮和颜色持续状态，还原真实按键、起止时间及圆号长按。适合原琴演奏录屏（1080p 最佳），输出可直接使用的原琴 MIDI；但画面没有完整键盘、被裁剪或遮挡时不可用，极快连打也可能漏检。" />
+                                       Text="视觉" services:Loc.Text="mode.visualDescLocal" />
                             <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="选视觉：本地视频有完整原琴键盘画面，想直接复刻演示按键或乐器长按时。" />
+                                       Text="选视觉" services:Loc.Text="mode.visualWhenLocal" />
                         </StackPanel>
                     </Grid>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="简单记：AI 是“听懂声音猜音符”，视觉是“看见按键抄按键”。有完整键盘画面优先视觉；没有键盘画面才用 AI。" />
+                               Text="简单记" services:Loc.Text="mode.summary" />
                 </StackPanel>
             </Border>
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="输入与输出" FontWeight="SemiBold" />
+                    <TextBlock Text="输入与输出" FontWeight="SemiBold" services:Loc.Text="local.ioTitle" />
                     <Grid ColumnSpacing="8" RowSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <TextBlock Text="输入文件" VerticalAlignment="Center" />
-                        <TextBox x:Name="InputBox" Grid.Column="1" PlaceholderText="音频 / 视频 / MIDI" />
-                        <Button Grid.Column="2" Content="选择文件" Click="BrowseInput_Click" />
-                        <TextBlock Grid.Row="1" Text="输出文件夹（默认与输入同目录）" VerticalAlignment="Center" />
+                        <TextBlock Text="输入文件" VerticalAlignment="Center" services:Loc.Text="local.inputFile" />
+                        <TextBox x:Name="InputBox" Grid.Column="1" PlaceholderText="音频 / 视频 / MIDI" services:Loc.Placeholder="local.inputPlaceholder" />
+                        <Button Grid.Column="2" Content="选择文件" services:Loc.Content="common.browse" Click="BrowseInput_Click" />
+                        <TextBlock Grid.Row="1" Text="输出文件夹" VerticalAlignment="Center" services:Loc.Text="local.outputFolderDefault" TextWrapping="Wrap" />
                         <TextBox x:Name="OutputBox" Grid.Row="1" Grid.Column="1" />
-                        <Button Grid.Row="1" Grid.Column="2" Content="选择" Click="BrowseOutput_Click" />
+                        <Button Grid.Row="1" Grid.Column="2" Content="选择" services:Loc.Content="common.select" Click="BrowseOutput_Click" />
                     </Grid>
                 </StackPanel>
             </Border>
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="转换选项" FontWeight="SemiBold" />
-                    <CheckBox x:Name="MelodyBox" Content="只保留主旋律" IsChecked="False" />
-                    <CheckBox x:Name="PreserveBox" Content="保持原曲时长" IsChecked="True" />
+                    <TextBlock Text="转换选项" FontWeight="SemiBold" services:Loc.Text="dl.convertOpts" />
+                    <CheckBox x:Name="MelodyBox" Content="只保留主旋律" services:Loc.Content="conv.melodyOnly" IsChecked="False" />
+                    <CheckBox x:Name="PreserveBox" Content="保持原曲时长" services:Loc.Content="conv.preserveDuration" IsChecked="True" />
+                    <CheckBox x:Name="AutoTransposeBox" Content="自动移调减少黑键" services:Loc.Content="conv.autoTranspose" IsChecked="True"
+                              services:Loc.ToolTip="conv.autoTransposeTipLocal" />
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="最短按键间隔 (ms)" VerticalAlignment="Center" />
+                        <TextBlock Text="最短按键间隔 (ms)" VerticalAlignment="Center" services:Loc.Text="conv.minGap" />
                         <NumberBox x:Name="MinGapBox" Grid.Column="1" Value="40" Minimum="20" Maximum="200" SpinButtonPlacementMode="Compact" />
                     </Grid>
                 </StackPanel>
             </Border>
 
             <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
-                <Grid ColumnSpacing="8" RowSpacing="6" HorizontalAlignment="Stretch">
+                <Grid ColumnSpacing="8" RowSpacing="8" HorizontalAlignment="Stretch">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="220" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Button x:Name="FullButton" Content="提取音频 + AI扒谱 + 转换" Style="{StaticResource AccentButtonStyle}" Click="Full_Click" />
-                    <Button x:Name="TranscribeButton" Grid.Column="1" Content="仅 AI 扒谱" Click="Transcribe_Click" />
-                    <Button x:Name="MidiButton" Grid.Column="2" Content="仅 MIDI 转换" Click="Midi_Click" />
-                    <Button x:Name="VisualButton" Grid.Column="3" Content="视觉扒谱（视频按键）" Click="Visual_Click"
-                            ToolTipService.ToolTip="识别视频画面中的 14 / 21 键高亮，直接还原演奏按键并自动校准音画时间差（适合全屏原琴演奏视频，1080p 最佳）" />
-                    <TextBlock Grid.Column="5" Text="AI 模型" VerticalAlignment="Center" Margin="8,0,0,0" />
-                    <ComboBox x:Name="ModelBox" Grid.Column="6" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTipService.ToolTip="选择 AI 扒谱模型" SelectionChanged="ModelBox_SelectionChanged">
-                        <ComboBoxItem Content="Basic Pitch ONNX（原生复音）" Tag="basic_pitch_onnx" />
-                        <ComboBoxItem Content="Piano Transcription（钢琴专用）" Tag="piano_transcription" />
-                        <ComboBoxItem Content="Demucs 伴奏 + Piano" Tag="demucs_accompaniment_piano" />
-                        <ComboBoxItem Content="Demucs 人声 + CREPE" Tag="demucs_vocals_crepe" />
-                        <ComboBoxItem Content="CREPE 单音旋律" Tag="crepe" />
-                        <ComboBoxItem Content="librosa pyin（主旋律）" Tag="librosa_pyin" />
-                    </ComboBox>
-                    <StackPanel Grid.Row="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="模型状态" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ModelStatusText" Text="检测中..." VerticalAlignment="Center" />
-                    </StackPanel>
+                    <Button x:Name="FullButton" Content="提取音频 + AI扒谱 + 转换" services:Loc.Content="local.fullBtn" Style="{StaticResource AccentButtonStyle}" Click="Full_Click" />
+                    <Button x:Name="TranscribeButton" Grid.Column="1" Content="仅 AI 扒谱" services:Loc.Content="local.transcribeBtn" Click="Transcribe_Click" />
+                    <Button x:Name="MidiButton" Grid.Column="2" Content="仅 MIDI 转换" services:Loc.Content="local.midiBtn" Click="Midi_Click" />
+                    <Button x:Name="VisualButton" Grid.Row="1" Grid.Column="0" Content="视觉扒谱（视频按键）" services:Loc.Content="local.visualBtn" Click="Visual_Click"
+                            services:Loc.ToolTip="dl.visualPipelineTip" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="AI 模型：内置 Basic Pitch" services:Loc.Text="dl.modelNote" VerticalAlignment="Center" Margin="8,0,0,0"
+                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </Grid>
             </Border>
         </StackPanel>

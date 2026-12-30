@@ -1,3 +1,4 @@
+using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,6 +21,15 @@ public sealed partial class LibraryPage : Page
     private void LibraryPage_Unloaded(object sender, RoutedEventArgs e)
     {
         App.Player.PlayingChanged -= Player_PlayingChanged;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(string language)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsLoaded) RenderLibrary();
+        });
     }
 
     private void Player_PlayingChanged(bool playing)
@@ -34,10 +44,12 @@ public sealed partial class LibraryPage : Page
     private void LibraryPage_Loaded(object sender, RoutedEventArgs e)
     {
         App.Player.PlayingChanged += Player_PlayingChanged;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         settings = AppSettings.Load();
         if (settings.LibraryFolders is null)
         {
-            settings.LibraryFolders = AppSettings.DefaultLibraryFolders(settings, StudioBackendClient.RepoRoot);
+            settings.LibraryFolders = AppSettings.DefaultLibraryFolders(settings, StudioTaskRunner.WorkspaceRoot);
             AppSettings.Save(settings);
         }
         RenderLibrary();
@@ -53,7 +65,7 @@ public sealed partial class LibraryPage : Page
         settings.LibraryFolders ??= new List<LibraryFolderData>();
         if (settings.LibraryFolders.Any(f => string.Equals(f.Path, normalized, StringComparison.OrdinalIgnoreCase)))
         {
-            await ShowMessageAsync("目录已存在", "该目录已在谱库列表中。");
+            await ShowMessageAsync(L10n.T("lib.alreadyExistsTitle"), L10n.T("lib.alreadyExistsContent"));
             return;
         }
         settings.LibraryFolders.Add(new LibraryFolderData
@@ -81,7 +93,7 @@ public sealed partial class LibraryPage : Page
         }
         if (!Directory.Exists(folder.Path))
         {
-            _ = ShowMessageAsync("目录不存在", "该目录在磁盘上不存在。");
+            _ = ShowMessageAsync(L10n.T("common.folderMissing"), L10n.T("common.folderNotOnDisk"));
             return;
         }
         List<string> files;
@@ -94,12 +106,12 @@ public sealed partial class LibraryPage : Page
         }
         catch (Exception ex)
         {
-            _ = ShowMessageAsync("无法读取目录", ex.Message);
+            _ = ShowMessageAsync(L10n.T("lib.cannotReadFolder"), ex.Message);
             return;
         }
         if (files.Count == 0)
         {
-            _ = ShowMessageAsync("没有找到 MIDI", "该目录中没有 MIDI 文件。");
+            _ = ShowMessageAsync(L10n.T("lib.noMidiTitle"), L10n.T("lib.noMidiInFolder"));
             return;
         }
         var startResult = GamePlaybackPrerequisites.Check(
@@ -109,15 +121,15 @@ public sealed partial class LibraryPage : Page
         if (startResult == GamePlaybackStartResult.RequiresAdministrator)
         {
             _ = ShowMessageAsync(
-                "需要管理员权限",
-                "原神正在以管理员身份运行，本程序需要同等权限才能把按键送进游戏。请到播放页面点击工具条上的「以管理员身份重启」，重启后再播放。");
+                L10n.T("common.adminRequired"),
+                L10n.T("common.cannotSendInGameAdmin") + " " + L10n.T("common.goPlayerRestartAdmin"));
             return;
         }
         if (startResult == GamePlaybackStartResult.GameWindowNotFound)
         {
             _ = ShowMessageAsync(
-                "未找到游戏窗口",
-                "没有检测到原神窗口，无法进行前台弹奏。可改用后台模式，或在播放页面用「检测游戏窗口」重试。");
+                L10n.T("common.gameWindowNotFound"),
+                L10n.T("common.noGameWindowHint"));
             return;
         }
         playingFolder = folder.Path;
@@ -136,7 +148,7 @@ public sealed partial class LibraryPage : Page
     {
         if (!Directory.Exists(folder.Path))
         {
-            await ShowMessageAsync("目录不存在", "该目录在磁盘上不存在，请先移除或重新添加。");
+            await ShowMessageAsync(L10n.T("common.folderMissing"), L10n.T("lib.folderMissingLong"));
             return;
         }
         var target = await PickerHelper.PickFolderAsync();
@@ -144,7 +156,7 @@ public sealed partial class LibraryPage : Page
         target = target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (string.Equals(Path.GetFullPath(folder.Path), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
-            await ShowMessageAsync("路径相同", "目标目录不能和当前目录相同。");
+            await ShowMessageAsync(L10n.T("lib.pathSameTitle"), L10n.T("lib.pathSameContent"));
             return;
         }
 
@@ -153,19 +165,17 @@ public sealed partial class LibraryPage : Page
             .ToList();
         if (files.Count == 0)
         {
-            await ShowMessageAsync("没有找到 MIDI", "该目录中没有 MIDI 文件。");
+            await ShowMessageAsync(L10n.T("lib.noMidiTitle"), L10n.T("lib.noMidiInFolder"));
             return;
         }
 
         var confirm = await new ContentDialog
         {
-            Title = "迁移 MIDI 文件",
-            Content = string.Format(
-                "将把 {0} 个 MIDI 文件从 {1} 迁移到 {2}，同名文件跳过。",
-                files.Count, folder.Name, Path.GetFileName(target)),
-            PrimaryButtonText = "移动",
-            SecondaryButtonText = "复制",
-            CloseButtonText = "取消",
+            Title = L10n.T("lib.migrateTitle"),
+            Content = L10n.F("lib.migrateConfirm", files.Count, folder.Name, Path.GetFileName(target)),
+            PrimaryButtonText = L10n.T("lib.move"),
+            SecondaryButtonText = L10n.T("lib.copy"),
+            CloseButtonText = L10n.T("common.cancel"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
         if (confirm == ContentDialogResult.None) return;
@@ -196,8 +206,8 @@ public sealed partial class LibraryPage : Page
         }
 
         await ShowMessageAsync(
-            "迁移完成",
-            string.Format("{0} {1} 个，跳过 {2} 个，失败 {3} 个。", move ? "移动" : "复制", copied, skipped, failed));
+            L10n.T("lib.migrateDone"),
+            L10n.F(move ? "lib.migrateResultMove" : "lib.migrateResultCopy", copied, skipped, failed));
         RenderLibrary();
     }
 
@@ -219,26 +229,26 @@ public sealed partial class LibraryPage : Page
     {
         if (!File.Exists(ReferenceBox.Text) || !File.Exists(PredictionBox.Text))
         {
-            await ShowMessageAsync("缺少文件", "请选择有效的参考 MIDI 和生成 MIDI。");
+            await ShowMessageAsync(L10n.T("common.missingFile"), L10n.T("lib.selectRefAndPred"));
             return;
         }
         EvaluateButton.IsEnabled = false;
         try
         {
-            var result = await App.Backend.RunAsync(new BackendRequest
+            var result = await App.Backend.RunAsync(new StudioTaskRequest
             {
                 Action = "evaluate",
                 ReferencePath = ReferenceBox.Text.Trim(),
                 PredictionPath = PredictionBox.Text.Trim(),
             });
             var message = result is null
-                ? "没有返回评估结果"
+                ? L10n.T("lib.noEvalResult")
                 : string.Join(Environment.NewLine, result.Select(pair => $"{pair.Key}: {pair.Value}"));
-            await ShowMessageAsync("模型评估结果", message);
+            await ShowMessageAsync(L10n.T("lib.evalResultTitle"), message);
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("评估失败", ex.Message);
+            await ShowMessageAsync(L10n.T("lib.evalFailed"), ex.Message);
         }
         finally
         {
@@ -252,7 +262,7 @@ public sealed partial class LibraryPage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
     }
@@ -265,7 +275,7 @@ public sealed partial class LibraryPage : Page
         {
             LibraryPanel.Children.Add(new TextBlock
             {
-                Text = "列表为空，点击“添加目录”添加谱库目录。",
+                Text = L10n.T("lib.emptyList"),
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                 Margin = new Thickness(4, 8, 4, 8),
             });
@@ -309,14 +319,14 @@ public sealed partial class LibraryPage : Page
             title.Children.Add(new TextBlock { Text = folder.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             title.Children.Add(new TextBlock
             {
-                Text = "MIDI  ·  风物之诗琴",
+                Text = L10n.T("lib.midiLyreSubtitle"),
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                 FontSize = 11,
             });
             Grid.SetColumn(title, 1);
             grid.Children.Add(title);
 
-            var countText = new TextBlock { Text = $"{count} 个 MIDI", VerticalAlignment = VerticalAlignment.Center };
+            var countText = new TextBlock { Text = L10n.F("lib.countFormat", count), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(countText, 2);
             grid.Children.Add(countText);
 
@@ -336,7 +346,7 @@ public sealed partial class LibraryPage : Page
                 Content = new FontIcon { Glyph = isPlayingThis ? "\uE71A" : "\uE768" },
                 Padding = new Thickness(10, 6, 10, 6),
             };
-            ToolTipService.SetToolTip(play, isPlayingThis ? "停止播放" : "播放该目录 MIDI");
+            ToolTipService.SetToolTip(play, isPlayingThis ? L10n.T("lib.stopPlayingTip") : L10n.T("lib.playFolderTip"));
             play.Click += (_, _) => TogglePlay(folder);
             Grid.SetColumn(play, 4);
             grid.Children.Add(play);
@@ -346,7 +356,7 @@ public sealed partial class LibraryPage : Page
                 Content = new FontIcon { Glyph = "\uE8A7" },
                 Padding = new Thickness(10, 6, 10, 6),
             };
-            ToolTipService.SetToolTip(open, "打开目录");
+            ToolTipService.SetToolTip(open, L10n.T("lib.openFolderTip"));
             open.Click += (_, _) => OpenFolder(folder.Path);
             Grid.SetColumn(open, 5);
             grid.Children.Add(open);
@@ -356,7 +366,7 @@ public sealed partial class LibraryPage : Page
                 Content = new FontIcon { Glyph = "\uE74D" },
                 Padding = new Thickness(10, 6, 10, 6),
             };
-            ToolTipService.SetToolTip(remove, "从列表移除");
+            ToolTipService.SetToolTip(remove, L10n.T("lib.removeTip"));
             remove.Click += (_, _) => RemoveLibraryFolder(folder);
             Grid.SetColumn(remove, 6);
             grid.Children.Add(remove);
@@ -366,11 +376,11 @@ public sealed partial class LibraryPage : Page
                 Content = new FontIcon { Glyph = "\uE712" },
                 Padding = new Thickness(10, 6, 10, 6),
             };
-            ToolTipService.SetToolTip(more, "更多操作");
+            ToolTipService.SetToolTip(more, L10n.T("lib.moreTip"));
             var menu = new MenuFlyout();
-            menu.Items.Add(CreateMenuItem("设为推荐谱库", () => SetLibraryRole(folder, s => s.PlayableDir = folder.Path)));
-            menu.Items.Add(CreateMenuItem("设为备份谱库", () => SetLibraryRole(folder, s => s.BackupDir = folder.Path)));
-            menu.Items.Add(CreateMenuItem("迁移 MIDI 到新目录...", () => _ = MigrateFolderAsync(folder)));
+            menu.Items.Add(CreateMenuItem(L10n.T("lib.setPlayable"), () => SetLibraryRole(folder, s => s.PlayableDir = folder.Path)));
+            menu.Items.Add(CreateMenuItem(L10n.T("lib.setBackup"), () => SetLibraryRole(folder, s => s.BackupDir = folder.Path)));
+            menu.Items.Add(CreateMenuItem(L10n.T("lib.migrateMenu"), () => _ = MigrateFolderAsync(folder)));
             more.Flyout = menu;
             Grid.SetColumn(more, 7);
             grid.Children.Add(more);
@@ -391,7 +401,7 @@ public sealed partial class LibraryPage : Page
     {
         if (!Directory.Exists(path))
         {
-            await ShowMessageAsync("目录不存在", "该目录在磁盘上不存在。");
+            await ShowMessageAsync(L10n.T("common.folderMissing"), L10n.T("common.folderNotOnDisk"));
             return;
         }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });

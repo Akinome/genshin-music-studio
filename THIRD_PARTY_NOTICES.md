@@ -42,17 +42,16 @@ This project uses or references the following open-source projects and assets.
 - License: MIT
 - Usage: Runtime dependency for polyphonic sample playback (instrument audio mixing).
 
-## Optional Runtime Dependencies
+## yt-dlp
 
-The following packages are installed separately at runtime and are not bundled in this repository:
+- Project: yt-dlp
+- License: Unlicense
+- Usage: The standalone `yt-dlp.exe` is bundled under `app/tools/yt-dlp.exe` in release packages to download audio and video.
+- Upstream: https://github.com/yt-dlp/yt-dlp
 
-- yt-dlp
-- ffmpeg
-- basic-pitch
-- piano_transcription_inference
-- Demucs
-- torchcrepe
-- librosa
-- NAudio
+## FFmpeg (optional runtime download)
 
-Each dependency remains subject to its own license and distribution terms.
+- Project: FFmpeg
+- License: LGPL-2.1-or-later / GPL-2.0-or-later depending on the build configuration
+- Usage: Not bundled in the release archive. When missing, users can choose to download a Windows build at runtime from https://www.gyan.dev/ffmpeg/builds/ (fallback: https://github.com/BtbN/FFmpeg-Builds). It is stored in the user's local application data directory.
+- Upstream: https://ffmpeg.org

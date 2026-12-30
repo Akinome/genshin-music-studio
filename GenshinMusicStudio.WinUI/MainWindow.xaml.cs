@@ -1,3 +1,4 @@
+﻿using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Pages;
 using GenshinMusicStudio_WinUI.Services;
 using Microsoft.UI;
@@ -20,7 +21,15 @@ public sealed partial class MainWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    private enum StatusKind { Ready, PlayingFile, PausedPlayback, TaskMessage, Stopping, Error, Done, PlayFailed }
+
     private bool logExpanded = false;
+    private bool editorExpandedMode;
+    private StatusKind statusKind = StatusKind.Ready;
+    private string statusFile = string.Empty;
+    private double statusPosition;
+    private double statusDuration;
+    private string statusText = string.Empty;
 
     public MainWindow()
     {
@@ -51,7 +60,27 @@ public sealed partial class MainWindow : Window
         App.Player.PlaybackError += Player_PlaybackError;
         App.Player.Volume = AppSettings.Load().Volume ?? 0.9;
         App.Player.VelocityBoost = AppSettings.Load().VelocityBoost ?? 1.5;
-        Closed += (_, _) => App.Player.Stop();
+        Closed += (_, _) =>
+        {
+            SetEditorExpandedMode(false);
+            App.Backend.Cancel();
+            App.Player.Stop();
+        };
+        GenshinMusicStudio.Core.Localization.LocalizationService.LanguageChanged += _ =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                Title = L10n.T("app.title");
+                try { AppWindow.Title = L10n.T("app.title"); } catch { }
+                NavView.OpenPaneLength = LocalizationService.CurrentLanguage == "zh-CN" ? 168 : 216;
+                RenderStatus();
+                UpdateLogToggleStyle();
+            });
+        };
+        Title = L10n.T("app.title");
+        try { AppWindow.Title = L10n.T("app.title"); } catch { }
+        NavView.OpenPaneLength = LocalizationService.CurrentLanguage == "zh-CN" ? 168 : 216;
+        RenderStatus();
         NavFrame.Navigate(typeof(DownloadPage));
     }
 
@@ -66,42 +95,32 @@ public sealed partial class MainWindow : Window
     private void Player_PlayingChanged(bool playing)
     {
         var paused = App.Player.IsPaused;
-        var current = App.Player.CurrentPosition;
         DispatcherQueue.TryEnqueue(() =>
         {
             if (playing)
             {
-                if (StatusText.Text.StartsWith("已暂停", StringComparison.Ordinal))
+                if (statusKind == StatusKind.PausedPlayback)
                 {
-                    StatusText.Text = "正在播放" + StatusText.Text.Substring("已暂停".Length);
+                    statusKind = StatusKind.PlayingFile;
+                    RenderStatus();
                 }
                 return;
             }
 
             if (paused)
             {
-                if (StatusText.Text.StartsWith("正在播放", StringComparison.Ordinal))
-                {
-                    StatusText.Text = "已暂停" + StatusText.Text.Substring("正在播放".Length);
-                }
-                else
-                {
-                    var duration = App.Player.CurrentDuration;
-                    if (duration > 0)
-                    {
-                        StatusText.Text = string.Format("已暂停  ({0:0}:{1:00} / {2:0}:{3:00})",
-                            (int)(current / 60), (int)current % 60, (int)(duration / 60), (int)duration % 60);
-                    }
-                    else
-                    {
-                        StatusText.Text = "已暂停";
-                    }
-                }
+                statusKind = StatusKind.PausedPlayback;
+                statusPosition = App.Player.CurrentPosition;
+                statusDuration = App.Player.CurrentDuration;
+                RenderStatus();
                 return;
             }
 
-            StatusText.Text = "就绪";
+            statusKind = StatusKind.Ready;
+            statusDuration = 0;
+            statusPosition = 0;
             RunProgress.Value = 0;
+            RenderStatus();
         });
     }
 
@@ -110,9 +129,14 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (string.IsNullOrWhiteSpace(file)) return;
-            var name = Path.GetFileName(file);
-            StatusText.Text = string.Format("正在播放: {0}  ({1:0}:{2:00} / {3:0}:{4:00})",
-                name, (int)(position / 60), (int)position % 60, (int)(duration / 60), (int)duration % 60);
+            statusFile = Path.GetFileName(file);
+            statusPosition = position;
+            statusDuration = duration;
+            if (!App.Player.IsPaused)
+            {
+                statusKind = StatusKind.PlayingFile;
+            }
+            RenderStatus();
             RunProgress.Value = duration > 0 ? Math.Clamp(position / duration * 100, 0, 100) : 0;
         });
     }
@@ -121,10 +145,31 @@ public sealed partial class MainWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            StatusText.Text = "播放失败";
-            AppendLog("播放失败：" + message);
+            statusKind = StatusKind.PlayFailed;
+            RenderStatus();
+            AppendLog(L10n.F("log.playFailed", message));
         });
     }
+
+    private void RenderStatus()
+    {
+        StatusText.Text = statusKind switch
+        {
+            StatusKind.PlayingFile when statusDuration > 0 => L10n.F("status.playingFile", statusFile, FormatClock(statusPosition, statusDuration)),
+            StatusKind.PlayingFile => L10n.F("status.playingFile", statusFile, FormatClock(0, 0)),
+            StatusKind.PausedPlayback when statusDuration > 0 => L10n.F("status.pausedAt", FormatClock(statusPosition, statusDuration)),
+            StatusKind.PausedPlayback => L10n.T("status.paused"),
+            StatusKind.TaskMessage => statusText,
+            StatusKind.Stopping => L10n.T("status.stopping"),
+            StatusKind.Error => L10n.T("status.failed"),
+            StatusKind.Done => L10n.T("status.done"),
+            StatusKind.PlayFailed => L10n.T("status.playFailed"),
+            _ => L10n.T("status.ready"),
+        };
+    }
+
+    private static string FormatClock(double position, double duration)
+        => $"{(int)(position / 60)}:{(int)position % 60:00} / {(int)(duration / 60)}:{(int)duration % 60:00}";
 
     private void ThemeToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -236,8 +281,9 @@ public sealed partial class MainWindow : Window
 
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
-        StatusText.Text = "正在停止...";
-        AppendLog("请求停止：正在终止 Python 后端及所有子进程...");
+        statusKind = StatusKind.Stopping;
+        RenderStatus();
+        AppendLog(L10n.T("log.stopRequested"));
         App.Backend.Cancel();
     }
 
@@ -245,14 +291,24 @@ public sealed partial class MainWindow : Window
     {
         logExpanded = !logExpanded;
         LogBox.Visibility = logExpanded ? Visibility.Visible : Visibility.Collapsed;
-        BottomPanelRow.Height = new GridLength(logExpanded ? 300 : 118);
+        if (!editorExpandedMode)
+            BottomPanelRow.Height = new GridLength(logExpanded ? 300 : 118);
         UpdateLogToggleStyle();
+    }
+
+    public void SetEditorExpandedMode(bool expanded)
+    {
+        if (editorExpandedMode == expanded) return;
+        editorExpandedMode = expanded;
+        BottomPanelBorder.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        BottomPanelRow.Height = new GridLength(expanded ? 0 : logExpanded ? 300 : 118);
+        NavView.IsPaneOpen = !expanded;
     }
 
     private void UpdateLogToggleStyle()
     {
         if (LogToggleButton is null) return;
-        LogToggleButton.Content = logExpanded ? "收起运行日志" : "运行日志";
+        LogToggleButton.Content = logExpanded ? L10n.T("log.collapse") : L10n.T("log.title");
     }
 
     private void Backend_RunningChanged(bool running)
@@ -273,25 +329,29 @@ public sealed partial class MainWindow : Window
         {
             if (evt.Type == "error")
             {
-                StatusText.Text = "失败";
-                AppendLog("失败：" + (evt.Text ?? "未知错误"));
+                statusKind = StatusKind.Error;
+                RenderStatus();
+                AppendLog(L10n.F("log.failed", evt.Text ?? L10n.T("status.unknownError")));
                 return;
             }
 
             if (evt.Type == "done")
             {
                 RunProgress.Value = 100;
-                StatusText.Text = "完成";
+                statusKind = StatusKind.Done;
+                RenderStatus();
                 if (!string.IsNullOrWhiteSpace(evt.Output))
                 {
-                    AppendLog("完成：" + evt.Output);
+                    AppendLog(L10n.F("log.done", evt.Output));
                 }
                 return;
             }
 
             if (!string.IsNullOrWhiteSpace(evt.Text))
             {
-                StatusText.Text = evt.Text;
+                statusKind = StatusKind.TaskMessage;
+                statusText = evt.Text;
+                RenderStatus();
                 AppendLog(evt.Text);
             }
             if (evt.Value is not null)
@@ -310,6 +370,5 @@ public sealed partial class MainWindow : Window
         }
         LogBox.SelectionStart = LogBox.Text.Length;
         LogBox.SelectionLength = 0;
-        LogBox.Focus(FocusState.Programmatic);
     }
 }

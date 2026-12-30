@@ -66,7 +66,7 @@ public sealed class WaterfallVisualization : IMidiVisualization
     private double dragStartX;
     private double dragStartPanX;
 
-    public string Name => "瀑布流";
+    public string Name => L10n.T("layout.waterfall");
 
     public void Initialize(
         Grid owner,

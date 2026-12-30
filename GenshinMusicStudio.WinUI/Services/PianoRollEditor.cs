@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using GenshinMusicStudio.Core;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -37,6 +37,8 @@ public sealed class PianoRollEditor
     private const double AutoScrollMinSpeed = 250;
     private const double AutoScrollMaxSpeed = 1000;
     private const double AutoScrollMaxFrameSeconds = 0.05;
+    private const double WheelZoomStep = 1.12;
+    private const double WheelScrollPixels = 120;
 
     private static readonly Color PlayableRowColor = Color.FromArgb(255, 34, 36, 44);
     private static readonly Color ChromaticRowColor = Color.FromArgb(255, 24, 25, 31);
@@ -70,6 +72,8 @@ public sealed class PianoRollEditor
     private bool draggingPlayhead;
     private int dragIndex = -1;
     private double playbackPosition;
+    private double? wheelZoomAnchorSeconds;
+    private double? wheelZoomAnchorViewportX;
     private Windows.Foundation.Point dragStartPoint;
     private Windows.Foundation.Point lastPointerViewportPoint;
     private double dragOriginalStart;
@@ -109,10 +113,17 @@ public sealed class PianoRollEditor
         get => pixelsPerSecond;
         set
         {
-            pixelsPerSecond = Math.Clamp(value, 30, 400);
-            Rebuild();
+            var clamped = Math.Clamp(value, 30, 400);
+            if (Math.Abs(clamped - pixelsPerSecond) < 0.01) return;
+            var oldPixelsPerSecond = pixelsPerSecond;
+            pixelsPerSecond = clamped;
+            Rebuild(oldPixelsPerSecond);
         }
     }
+
+    public double ZoomPercent => Math.Round(pixelsPerSecond);
+
+    public event Action<double>? ZoomChanged;
 
     public void Initialize(Grid owner, MidiEditorDocument editorDocument)
     {
@@ -140,6 +151,8 @@ public sealed class PianoRollEditor
         canvas.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Canvas_PointerMoved), true);
         canvas.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Canvas_PointerReleased), true);
         canvas.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(Canvas_PointerCaptureLost), true);
+        canvas.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Canvas_PointerWheelChanged), true);
+        scroller.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Scroller_PointerWheelChanged), true);
         scroller.Content = canvas;
         owner.Children.Add(scroller);
         Rebuild();
@@ -148,6 +161,8 @@ public sealed class PianoRollEditor
     public void Detach()
     {
         StopAutoScroll();
+        if (scroller is not null) scroller.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Scroller_PointerWheelChanged));
+        if (canvas is not null) canvas.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Canvas_PointerWheelChanged));
         if (scroller is not null) scroller.ViewChanged -= Scroller_ViewChanged;
         if (document is not null) document.Changed -= Document_Changed;
         document = null;
@@ -302,8 +317,17 @@ public sealed class PianoRollEditor
     }
 
     private void Rebuild()
+        => Rebuild(pixelsPerSecond);
+
+    private void Rebuild(double oldPixelsPerSecond)
     {
         if (canvas is null || document is null) return;
+        var previousOffset = scroller?.HorizontalOffset ?? 0;
+        var oldSecondsAtCursor = Math.Max(0, (previousOffset + KeyLabelWidth) / oldPixelsPerSecond);
+        var anchorSeconds = wheelZoomAnchorSeconds;
+        var anchorViewportX = wheelZoomAnchorViewportX;
+        wheelZoomAnchorSeconds = null;
+        wheelZoomAnchorViewportX = null;
         canvas.Children.Clear();
         noteRects.Clear();
 
@@ -353,7 +377,7 @@ public sealed class PianoRollEditor
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 110, 115, 130)),
                 IsHitTestVisible = false,
             };
-            Canvas.SetLeft(timeLabel, TimeToX(second) + 2);
+            Canvas.SetLeft(timeLabel, TimeToX(second) + (second == 0 ? 10 : 4));
             Canvas.SetTop(timeLabel, 1);
             canvas.Children.Add(timeLabel);
         }
@@ -411,6 +435,17 @@ public sealed class PianoRollEditor
         UpdateStickyLabels();
         UpdatePlayheadVisual();
         RefreshNoteStyles();
+        if (scroller is not null && Math.Abs(oldPixelsPerSecond - pixelsPerSecond) > 0.01)
+        {
+            var target = Math.Clamp(
+                anchorSeconds is not null && anchorViewportX is not null
+                    ? TimeToX(anchorSeconds.Value) - anchorViewportX.Value
+                    : TimeToX(oldSecondsAtCursor) - KeyLabelWidth - (ViewportWidth() - KeyLabelWidth) * 0.1,
+                0,
+                Math.Max(0, scroller.ScrollableWidth));
+            scroller.ChangeView(target, null, null, true);
+        }
+        ZoomChanged?.Invoke(ZoomPercent);
     }
 
     private void SetSelection(IEnumerable<int> indexes)
@@ -690,6 +725,78 @@ public sealed class PianoRollEditor
         canvas.CapturePointer(e.Pointer);
         e.Handled = true;
     }
+
+    private void Scroller_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Handled || canvas is null || scroller is null) return;
+        var point = e.GetCurrentPoint(canvas);
+        if (point.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+        var delta = point.Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        var ctrl = IsControlDown();
+        var shift = IsShiftDown();
+        if (ctrl || shift || point.Properties.IsHorizontalMouseWheel)
+        {
+            HandleWheel(delta, zoom: ctrl, horizontal: shift || point.Properties.IsHorizontalMouseWheel);
+            e.Handled = true;
+        }
+    }
+
+    private void Canvas_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Handled || canvas is null || scroller is null) return;
+        var point = e.GetCurrentPoint(canvas);
+        if (point.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+        var delta = point.Properties.MouseWheelDelta;
+        if (delta == 0) return;
+
+        var ctrl = IsControlDown();
+        var shift = IsShiftDown();
+        var zoom = ctrl && !shift;
+        var horizontal = !zoom && (shift || point.Properties.IsHorizontalMouseWheel);
+        if (!zoom && !horizontal) return;
+
+        var anchorViewportX = zoom
+            ? Math.Clamp(point.Position.X - scroller.HorizontalOffset, KeyLabelWidth, ViewportWidth())
+            : (double?)null;
+        HandleWheel(delta, zoom, horizontal, anchorViewportX, point.Position.X);
+        e.Handled = true;
+    }
+
+    private void HandleWheel(int delta, bool zoom, bool horizontal,
+        double? anchorViewportX = null, double? anchorCanvasX = null)
+    {
+        if (scroller is null || canvas is null) return;
+        if (zoom)
+        {
+            if (anchorViewportX is not null && anchorCanvasX is not null)
+            {
+                wheelZoomAnchorSeconds = XToTime(anchorCanvasX.Value);
+                wheelZoomAnchorViewportX = anchorViewportX.Value;
+            }
+            var factor = delta > 0 ? WheelZoomStep : 1.0 / WheelZoomStep;
+            PixelsPerSecond = pixelsPerSecond * factor;
+            return;
+        }
+
+        var direction = delta > 0 ? -1 : 1;
+        if (horizontal)
+        {
+            var target = Math.Clamp(
+                scroller.HorizontalOffset + direction * WheelScrollPixels,
+                0,
+                scroller.ScrollableWidth);
+            scroller.ChangeView(target, null, null, true);
+        }
+    }
+
+    private static bool IsControlDown()
+        => (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+            & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
+
+    private static bool IsShiftDown()
+        => (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
+            & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
 
     private void Canvas_PointerMoved(object sender, PointerRoutedEventArgs e)
     {

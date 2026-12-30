@@ -1,3 +1,4 @@
+﻿using GenshinMusicStudio.Core.Localization;
 using GenshinMusicStudio_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,52 +8,109 @@ namespace GenshinMusicStudio_WinUI.Pages;
 
 public sealed partial class EnvironmentPage : Page
 {
-    private static readonly string[] ToolKeys = { "yt-dlp", "ffmpeg", "uv", "AI环境", "soundfile" };
+    private static readonly string[] ToolKeys = { "yt-dlp", "ffmpeg" };
+    private Dictionary<string, string?>? lastStatusValues;
+    private bool suppressLanguage;
 
     public EnvironmentPage()
     {
         InitializeComponent();
+        SelectCurrentLanguage();
         Loaded += EnvironmentPage_Loaded;
         Unloaded += EnvironmentPage_Unloaded;
     }
 
+    private void SelectCurrentLanguage()
+    {
+        var current = LocalizationService.CurrentLanguage;
+        suppressLanguage = true;
+        try
+        {
+            foreach (var item in LanguageBox.Items.OfType<ComboBoxItem>())
+            {
+                if (string.Equals(item.Tag?.ToString(), current, StringComparison.OrdinalIgnoreCase))
+                {
+                    LanguageBox.SelectedItem = item;
+                    return;
+                }
+            }
+            LanguageBox.SelectedIndex = 0;
+        }
+        finally
+        {
+            suppressLanguage = false;
+        }
+    }
+
+    private void OnLanguageChanged(string language)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            SelectCurrentLanguage();
+            if (lastStatusValues is not null) RenderDependencies(lastStatusValues);
+        });
+    }
+
+    private void LanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (suppressLanguage) return;
+        if (LanguageBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var normalized = LocalizationService.NormalizeLanguage(tag);
+        LocalizationService.SetLanguage(normalized);
+
+        var settings = AppSettings.Load();
+        settings.Language = normalized;
+        AppSettings.Save(settings);
+    }
+
     private async void EnvironmentPage_Loaded(object sender, RoutedEventArgs e)
     {
+        SelectCurrentLanguage();
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        App.Backend.RunningChanged -= SetRunning;
         App.Backend.RunningChanged += SetRunning;
         await RefreshDependenciesAsync();
     }
 
-    private void EnvironmentPage_Unloaded(object sender, RoutedEventArgs e) => App.Backend.RunningChanged -= SetRunning;
+    private void EnvironmentPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        App.Backend.RunningChanged -= SetRunning;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+    }
 
     private void SetRunning(bool running)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             RefreshButton.IsEnabled = !running;
-            InstallButton.IsEnabled = !running;
+            InstallYtDlpButton.IsEnabled = !running;
+            InstallFfmpegButton.IsEnabled = !running;
         });
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshDependenciesAsync();
 
-    private async void Install_Click(object sender, RoutedEventArgs e)
+    private async void InstallYtDlp_Click(object sender, RoutedEventArgs e) => await InstallToolAsync("install_yt_dlp");
+
+    private async void InstallFfmpeg_Click(object sender, RoutedEventArgs e) => await InstallToolAsync("install_ffmpeg");
+
+    private async Task InstallToolAsync(string action)
     {
+        if (App.Backend.IsRunning) return;
         try
         {
-            var targets = new List<string>();
-            if (InstallBasicBox.IsChecked == true) targets.Add("basic");
-            if (InstallPianoBox.IsChecked == true) targets.Add("piano");
-            if (InstallDemucsBox.IsChecked == true) targets.Add("demucs");
-            if (InstallCrepeBox.IsChecked == true) targets.Add("crepe");
-            await App.Backend.RunAsync(new BackendRequest { Action = "install_ai", InstallTargets = targets });
-            await RefreshDependenciesAsync();
+            var result = await App.Backend.RunAsync(new StudioTaskRequest { Action = action });
+            RenderDependencies(result);
         }
         catch (OperationCanceledException)
         {
+            await RefreshDependenciesAsync();
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("安装失败", ex.Message);
+            await ShowMessageAsync(L10n.T("env.installFailed"), ex.Message);
         }
     }
 
@@ -61,17 +119,18 @@ public sealed partial class EnvironmentPage : Page
         if (App.Backend.IsRunning) return;
         try
         {
-            var result = await App.Backend.RunAsync(new BackendRequest { Action = "status" });
+            var result = await App.Backend.RunAsync(new StudioTaskRequest { Action = "status" });
             RenderDependencies(result);
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("检测失败", ex.Message);
+            await ShowMessageAsync(L10n.T("env.checkFailed"), ex.Message);
         }
     }
 
     private void RenderDependencies(Dictionary<string, string?>? values)
     {
+        lastStatusValues = values;
         DependencyPanel.Children.Clear();
         ModelPanel.Children.Clear();
         if (values is null) return;
@@ -89,18 +148,20 @@ public sealed partial class EnvironmentPage : Page
     {
         var row = new Grid { ColumnSpacing = 12 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.Children.Add(new TextBlock { Text = key, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         var installed = !string.IsNullOrWhiteSpace(value);
         var state = new TextBlock
         {
-            Text = installed ? "已安装" : "未安装",
+            Text = installed ? L10n.T("common.installed") : L10n.T("common.notInstalled"),
             Foreground = (Brush)Application.Current.Resources[installed ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush"],
         };
         Grid.SetColumn(state, 1);
         row.Children.Add(state);
-        var path = new TextBlock { Text = value ?? "未找到", TextTrimming = TextTrimming.CharacterEllipsis, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        var displayValue = value ?? L10n.T("common.notFound");
+        if (key == "ONNX Runtime" && installed) displayValue = L10n.T("env.onnxRuntimeBundled");
+        var path = new TextBlock { Text = displayValue, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
         Grid.SetColumn(path, 2);
         row.Children.Add(path);
         return row;
@@ -112,7 +173,7 @@ public sealed partial class EnvironmentPage : Page
         {
             Title = title,
             Content = message,
-            CloseButtonText = "确定",
+            CloseButtonText = L10n.T("common.ok"),
             XamlRoot = XamlRoot,
         }.ShowAsync();
     }

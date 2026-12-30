@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:services="using:GenshinMusicStudio_WinUI.Services"
     mc:Ignorable="d">
     <Page.Resources>
         <Style x:Key="CompactCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
@@ -13,8 +14,8 @@
     </Page.Resources>
     <ScrollViewer>
         <StackPanel Padding="24,18,24,24" Spacing="14">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="播放" />
-            <TextBlock Text="选择 MIDI 文件，瀑布流从上往下落下并播放。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="播放" services:Loc.Text="play.title" />
+            <TextBlock Text="选择 MIDI 文件，瀑布流从上往下落下并播放。" services:Loc.Text="play.subtitle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
 
             <Border Padding="16" CornerRadius="12" Background="{ThemeResource CardBackgroundBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
@@ -24,12 +25,12 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="FilePathBox" PlaceholderText="MIDI 文件路径" />
-                        <Button Grid.Column="1" Content="选择" Click="Browse_Click" />
-                        <Button Grid.Column="2" Content="打开位置" Click="OpenFileLocation_Click" />
+                        <TextBox x:Name="FilePathBox" PlaceholderText="MIDI 文件路径" services:Loc.Placeholder="ed.midiPathPlaceholder" />
+                        <Button Grid.Column="1" Content="选择" services:Loc.Content="common.select" Click="Browse_Click" />
+                        <Button Grid.Column="2" Content="打开位置" services:Loc.Content="play.openLocation" Click="OpenFileLocation_Click" />
                     </Grid>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="21键可播率" VerticalAlignment="Center" />
+                        <TextBlock Text="21键可播率" services:Loc.Text="play.playability21" VerticalAlignment="Center" />
                         <TextBlock x:Name="PlayabilityText" Text="--" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <TextBlock x:Name="PlayabilityDetailText" Text="选择 MIDI 文件后计算" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
@@ -43,17 +44,20 @@
                         <RowDefinition Height="300" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
+                    <StackPanel Spacing="8">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="谱面" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,2,0" />
-                        <ToggleButton x:Name="WaterfallModeButton" Content="瀑布流" IsChecked="True" MinWidth="72" Click="WaterfallMode_Click" />
+                        <TextBlock Text="谱面" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,2,0" services:Loc.Text="play.scoreLabel" />
+                        <ToggleButton x:Name="WaterfallModeButton" Content="瀑布流" services:Loc.Content="layout.waterfall" IsChecked="True" MinWidth="72" Click="WaterfallMode_Click" />
                         <ToggleButton x:Name="KeyboardModeButton" Content="21键键盘" MinWidth="72" Click="KeyboardMode_Click" />
-                        <CheckBox x:Name="AutoFoldCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="超出音域自动移调" VerticalAlignment="Center" Checked="AutoFoldCheck_Changed" Unchecked="AutoFoldCheck_Changed" ToolTipService.ToolTip="对所有播放生效：超出当前乐器音域的音符会按八度移到最近的按键上，谱面、本地发声和发往原神的按键都按移调后的音高播放" />
-                        <Border Width="1" Height="20" Margin="2,0" Background="{ThemeResource CardStrokeBrush}" />
-                        <ToggleButton x:Name="InGameButton" Content="原神内弹奏" MinWidth="88" Click="InGameButton_Click" />
-                        <CheckBox x:Name="BackgroundModeCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="后台模式" VerticalAlignment="Center" Checked="BackgroundMode_Changed" Unchecked="BackgroundMode_Changed" ToolTipService.ToolTip="仅原神内弹奏时可用：在后台发送按键，不需要游戏窗口在前台" />
-                        <CheckBox x:Name="GuardCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="演奏守卫" VerticalAlignment="Center" Checked="GuardCheck_Changed" Unchecked="GuardCheck_Changed" ToolTipService.ToolTip="仅原神内弹奏时可用：演奏界面消失时自动暂停播放，防止在错误界面按键" />
-                        <Button Content="检测" Click="DetectGame_Click" />
-                        <Button x:Name="ElevateButton" Content="以管理员身份重启" Click="Elevate_Click" Visibility="Collapsed" />
+                        <CheckBox x:Name="AutoFoldCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="超出音域自动移调" services:Loc.Content="play.autoFold" VerticalAlignment="Center" Checked="AutoFoldCheck_Changed" Unchecked="AutoFoldCheck_Changed" services:Loc.ToolTip="play.autoFoldTip" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <ToggleButton x:Name="InGameButton" Content="原神内弹奏" services:Loc.Content="play.inGame" MinWidth="88" Click="InGameButton_Click" />
+                        <CheckBox x:Name="BackgroundModeCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="后台模式" services:Loc.Content="play.backgroundMode" VerticalAlignment="Center" Checked="BackgroundMode_Changed" Unchecked="BackgroundMode_Changed" services:Loc.ToolTip="play.backgroundTip" />
+                        <CheckBox x:Name="GuardCheck" Style="{StaticResource CompactCheckBoxStyle}" Content="演奏守卫" services:Loc.Content="play.guard" VerticalAlignment="Center" Checked="GuardCheck_Changed" Unchecked="GuardCheck_Changed" services:Loc.ToolTip="play.guardTip" />
+                        <Button Content="检测" services:Loc.Content="play.detect" Click="DetectGame_Click" />
+                        <Button x:Name="ElevateButton" Content="以管理员身份重启" services:Loc.Content="play.restartAdmin" Click="Elevate_Click" Visibility="Collapsed" />
+                    </StackPanel>
                     </StackPanel>
                     <Grid x:Name="RollViewport" Grid.Row="1" />
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center" Margin="0,6,0,2">
@@ -75,7 +79,7 @@
                         <Button x:Name="StopButton" Click="Stop_Click" IsEnabled="False">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph="&#xE71A;" />
-                                <TextBlock Text="停止" />
+                                <TextBlock Text="停止" services:Loc.Text="common.stop" />
                             </StackPanel>
                         </Button>
                         <TextBlock x:Name="TimeText" Text="0:00 / 0:00" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -85,21 +89,21 @@
                             Maximum="100"
                             StepFrequency="0.1"
                             IsThumbToolTipEnabled="True"
-                            AutomationProperties.Name="播放进度"
+                            AutomationProperties.Name="播放进度" services:Loc.AutoName="play.title"
                             IsEnabled="False"
                             ValueChanged="PlayProgress_ValueChanged" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE767;" FontSize="16" VerticalAlignment="Center" />
-                        <TextBlock Text="音量" VerticalAlignment="Center" />
+                        <TextBlock Text="音量" services:Loc.Text="play.volume" VerticalAlignment="Center" />
                         <Slider x:Name="VolumeSlider" Width="200" Minimum="0" Maximum="100" ValueChanged="VolumeSlider_ValueChanged" />
                         <TextBlock x:Name="VolumeText" Text="90%" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="音频" VerticalAlignment="Center" />
+                        <TextBlock Text="音频" services:Loc.Text="play.audio" VerticalAlignment="Center" />
                         <ComboBox x:Name="AudioBox" Width="170" SelectionChanged="AudioBox_SelectionChanged" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="音符力度" VerticalAlignment="Center" Margin="16,0,0,0" />
+                        <TextBlock Text="音符力度" services:Loc.Text="play.velocityBoost" VerticalAlignment="Center" Margin="16,0,0,0" />
                         <Slider x:Name="BoostSlider" Width="200" Maximum="300" ValueChanged="BoostSlider_ValueChanged" />
                         <TextBlock x:Name="BoostText" Text="150%" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>

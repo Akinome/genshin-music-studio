@@ -1,3 +1,4 @@
+using GenshinMusicStudio.Core;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
@@ -13,9 +14,8 @@ public sealed class BasicPitchNative : IDisposable
     private const int HopSize = AudioNSamples - OverlapLength;
     private const int AnnotationFrames = 172;
     private const int AnnotationNoteBins = 88;
-    private const int AnnotationFps = SampleRate / FftHop;
     private const int MinMidiPitch = 21;
-    private const double AnnotationsBaseFrequency = 27.5;
+    private const int BatchSize = 4;
 
     private readonly InferenceSession session;
     private readonly string inputName;
@@ -26,7 +26,7 @@ public sealed class BasicPitchNative : IDisposable
     {
         if (!File.Exists(modelPath))
         {
-            throw new FileNotFoundException("找不到 Basic Pitch ONNX 模型", modelPath);
+            throw new FileNotFoundException(L10n.T("svc.modelMissing"), modelPath);
         }
         var options = new SessionOptions
         {
@@ -39,67 +39,63 @@ public sealed class BasicPitchNative : IDisposable
         onsetOutputName = "StatefulPartitionedCall:2";
     }
 
-    public async Task<List<NativeNote>> TranscribeAsync(string audioPath, double onsetThreshold = 0.5,
-        double frameThreshold = 0.3, double minimumNoteLengthMs = 127.7, CancellationToken cancellationToken = default)
+    public async Task<(List<NativeNote> Notes, double DurationSeconds)> TranscribeAsync(
+        string audioPath, double onsetThreshold = 0.5, double frameThreshold = 0.3,
+        double minimumNoteLengthMs = 60, CancellationToken cancellationToken = default)
     {
         var audio = await NativeAudioTools.DecodeToMono22050Async(audioPath, cancellationToken);
-        return await Task.Run(
+        var notes = await Task.Run(
             () => Transcribe(audio, onsetThreshold, frameThreshold, minimumNoteLengthMs, cancellationToken),
             cancellationToken);
+        return (notes, audio.Length / (double)SampleRate);
     }
 
     private List<NativeNote> Transcribe(float[] audio, double onsetThreshold, double frameThreshold,
         double minimumNoteLengthMs, CancellationToken cancellationToken)
     {
-        var padded = new float[OverlapLength / 2 + audio.Length];
-        Array.Copy(audio, 0, padded, OverlapLength / 2, audio.Length);
-        var windows = new List<float[]>();
-        for (var offset = 0; offset < padded.Length; offset += HopSize)
-        {
-            var window = new float[AudioNSamples];
-            var count = Math.Min(AudioNSamples, padded.Length - offset);
-            if (count > 0)
-            {
-                Array.Copy(padded, offset, window, 0, count);
-            }
-            windows.Add(window);
-        }
-
+        var paddedLength = OverlapLength / 2 + audio.Length;
+        var windowCount = Math.Max(1, (paddedLength + HopSize - 1) / HopSize);
         var framesPerWindow = AnnotationFrames - OverlapFrames;
-        var noteFrames = new List<float[,]>();
-        var onsetFrames = new List<float[,]>();
-        foreach (var window in windows)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var input = new DenseTensor<float>(new[] { 1, AudioNSamples, 1 });
-            for (var i = 0; i < AudioNSamples; i++)
-            {
-                input[0, i, 0] = window[i];
-            }
-
-            using var results = session.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, input) });
-            var note = results.First(x => x.Name == noteOutputName).AsTensor<float>();
-            var onset = results.First(x => x.Name == onsetOutputName).AsTensor<float>();
-            noteFrames.Add(CopyMiddleFrames(note));
-            onsetFrames.Add(CopyMiddleFrames(onset));
-        }
-
-        var totalFrames = windows.Count * framesPerWindow;
+        var totalFrames = windowCount * framesPerWindow;
         var notes = new float[totalFrames, AnnotationNoteBins];
         var onsets = new float[totalFrames, AnnotationNoteBins];
-        for (var w = 0; w < windows.Count; w++)
+        for (var batchStart = 0; batchStart < windowCount; batchStart += BatchSize)
         {
-            for (var t = 0; t < framesPerWindow; t++)
+            cancellationToken.ThrowIfCancellationRequested();
+            var batchCount = Math.Min(BatchSize, windowCount - batchStart);
+            var batch = new float[batchCount * AudioNSamples];
+            for (var b = 0; b < batchCount; b++)
             {
-                for (var f = 0; f < AnnotationNoteBins; f++)
+                var sourceOffset = (batchStart + b) * HopSize - OverlapLength / 2;
+                var destinationBase = b * AudioNSamples;
+                for (var i = 0; i < AudioNSamples; i++)
                 {
-                    notes[w * framesPerWindow + t, f] = noteFrames[w][t, f];
-                    onsets[w * framesPerWindow + t, f] = onsetFrames[w][t, f];
+                    var sourceIndex = sourceOffset + i;
+                    if (sourceIndex >= 0 && sourceIndex < audio.Length)
+                        batch[destinationBase + i] = audio[sourceIndex];
+                }
+            }
+
+            var inputTensor = new DenseTensor<float>(batch, new[] { batchCount, AudioNSamples, 1 });
+            using var results = session.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, inputTensor) });
+            var noteTensor = results.First(x => x.Name == noteOutputName).AsTensor<float>();
+            var onsetTensor = results.First(x => x.Name == onsetOutputName).AsTensor<float>();
+            for (var b = 0; b < batchCount; b++)
+            {
+                for (var t = 0; t < framesPerWindow; t++)
+                {
+                    var destinationFrame = (batchStart + b) * framesPerWindow + t;
+                    var sourceFrame = t + OverlapFrames / 2;
+                    for (var f = 0; f < AnnotationNoteBins; f++)
+                    {
+                        notes[destinationFrame, f] = noteTensor[b, sourceFrame, f];
+                        onsets[destinationFrame, f] = onsetTensor[b, sourceFrame, f];
+                    }
                 }
             }
         }
 
-        var outputFrames = (int)Math.Floor(audio.Length * (double)AnnotationFps / SampleRate);
+        var outputFrames = (int)Math.Floor(audio.Length * (double)framesPerWindow / HopSize);
         outputFrames = Math.Min(outputFrames, totalFrames);
         if (outputFrames <= 0)
         {
@@ -119,22 +115,6 @@ public sealed class BasicPitchNative : IDisposable
 
         var minNoteLengthFrames = (int)Math.Round(minimumNoteLengthMs / 1000.0 * (SampleRate / (double)FftHop));
         return DecodeNotes(clippedNotes, clippedOnsets, onsetThreshold, frameThreshold, minNoteLengthFrames, outputFrames);
-    }
-
-    private static float[,] CopyMiddleFrames(Tensor<float> tensor)
-    {
-        var frames = tensor.Dimensions[1];
-        var bins = tensor.Dimensions[2];
-        var kept = frames - OverlapFrames;
-        var result = new float[kept, bins];
-        for (var t = 0; t < kept; t++)
-        {
-            for (var f = 0; f < bins; f++)
-            {
-                result[t, f] = tensor[0, t + OverlapFrames / 2, f];
-            }
-        }
-        return result;
     }
 
     private List<NativeNote> DecodeNotes(float[,] frames, float[,] onsets, double onsetThreshold,
@@ -213,7 +193,7 @@ public sealed class BasicPitchNative : IDisposable
             result.Add((start, end, frequency + MinMidiPitch, Mean(frames, start, end, frequency)));
         }
 
-        var times = ModelFramesToTime(nFrames);
+        var times = BasicPitchFrameTiming.Create(nFrames, HopSize, FftHop, SampleRate, AnnotationFrames - OverlapFrames);
         return result.Select(x => new NativeNote(
             times[Math.Clamp(x.Start, 0, nFrames - 1)],
             times[Math.Clamp(x.End, 0, nFrames - 1)],
@@ -315,20 +295,6 @@ public sealed class BasicPitchNative : IDisposable
             }
         }
         return (bestTime, bestFrequency);
-    }
-
-    private static double[] ModelFramesToTime(int nFrames)
-    {
-        var times = new double[nFrames];
-        var annotationNFrames = AnnotationFps * 2;
-        var windowOffset = (FftHop / (double)SampleRate) * (annotationNFrames - AudioNSamples / (double)FftHop) + 0.0018;
-        for (var t = 0; t < nFrames; t++)
-        {
-            var original = t * FftHop / (double)SampleRate;
-            var windowNumber = Math.Floor(t / (double)annotationNFrames);
-            times[t] = original - windowOffset * windowNumber;
-        }
-        return times;
     }
 
     public void Dispose() => session.Dispose();

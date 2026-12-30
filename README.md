@@ -300,7 +300,7 @@ AI 扒谱只保留并内置 **Basic Pitch ONNX**（Spotify 开源复音模型）
 
    `Build and Release` 工作流会自动运行测试、构建、校验 SHA256，并创建正式 Release。Release 标题默认使用 `v0.5.5 - 新增某某功能与某某优化` 这种“版本号 + 重点更新”格式；工作流手动运行时填写的 `release_name` 会优先覆盖它。
 
-也可以在 GitHub 仓库的 **Actions → Build and Release → Run workflow** 中手动运行，填写版本号和 Release 说明。若标签不存在，工作流会在当前提交创建并推送标签。
+也可以在 GitHub 仓库的 **Actions → Build and Release → Run workflow** 中手动运行，填写版本号和 Release 说明（版本号可写 `v0.5.5` 或 `0.5.5`，缺少前导 `v` 会自动补全）。若标签不存在，工作流会在当前提交创建并推送标签。
 
 Release 附件包括：
 

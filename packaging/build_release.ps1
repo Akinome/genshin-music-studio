@@ -76,7 +76,7 @@ function Get-ChangelogNotes {
 
     $escapedTag = [Regex]::Escape($Tag)
     $headingPattern = "^##\s+\[?$escapedTag\]?(?:\s+[-:].*)?\s*$"
-    $lines = Get-Content -LiteralPath $changelogPath
+    $lines = Get-Content -LiteralPath $changelogPath -Encoding UTF8
     $start = -1
 
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -116,7 +116,7 @@ function Get-ReleaseNotesText {
         if (-not (Test-Path -LiteralPath $resolvedNotesFile -PathType Leaf)) {
             throw "Release notes file was not found: $resolvedNotesFile"
         }
-        return (Get-Content -LiteralPath $resolvedNotesFile -Raw).Trim()
+        return (Get-Content -LiteralPath $resolvedNotesFile -Raw -Encoding UTF8).Trim()
     }
 
     if (-not [string]::IsNullOrWhiteSpace($ReleaseNotes)) {
@@ -144,7 +144,7 @@ function Get-ChangelogHighlight {
     $escapedTag = [Regex]::Escape($Tag)
     $headingPattern = "^##\s+\[?$escapedTag\]?(?:\s+[-:].*)?\s*$"
     $inSection = $false
-    foreach ($line in Get-Content -LiteralPath $changelogPath) {
+    foreach ($line in Get-Content -LiteralPath $changelogPath -Encoding UTF8) {
         if (-not $inSection) {
             if ($line -match $headingPattern) {
                 $inSection = $true

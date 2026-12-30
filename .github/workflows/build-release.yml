@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example v0.5.4"
+        description: "Release version, for example v0.5.5 (a leading v is added automatically if omitted)"
         required: true
         type: string
       release_name:
@@ -32,6 +32,10 @@ on:
 permissions:
   contents: write
 
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
 concurrency:
   group: "release-${{ github.event.inputs.version || github.ref_name }}"
   cancel-in-progress: false
@@ -53,6 +57,28 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Resolve release version
+        id: release_version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_VERSION)) {
+            $env:INPUT_VERSION.Trim()
+          } else {
+            $env:REF_NAME.Trim()
+          }
+          if ($version -notmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            if ($version -match '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+              $version = "v$version"
+            } else {
+              throw "Invalid release version '$version'. Expected vX.Y.Z or X.Y.Z."
+            }
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved release version: $version"
+
       - name: Configure Git identity
         shell: pwsh
         run: |
@@ -62,7 +88,7 @@ jobs:
       - name: Build and test
         shell: pwsh
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
           ./packaging/build_release.ps1 -Version $env:RELEASE_VERSION -SkipRelease
 
@@ -80,7 +106,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
           RELEASE_NAME: ${{ github.event.inputs.release_name }}
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
           RELEASE_DRAFT: ${{ github.event.inputs.draft || false }}

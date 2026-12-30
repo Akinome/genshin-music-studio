@@ -136,6 +136,17 @@ public sealed partial class LocalPage : Page
                      InputBox.Text.EndsWith(".midi", StringComparison.OrdinalIgnoreCase);
         if (!isMidi && NativeAudioTools.FindTool("ffmpeg") is null)
         {
+            var confirm = new ContentDialog
+            {
+                Title = L10n.T("local.ffmpegMissingTitle"),
+                Content = L10n.T("local.confirmFfmpegInstall"),
+                PrimaryButtonText = L10n.T("dl.installNow"),
+                CloseButtonText = L10n.T("common.cancel"),
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot,
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
             await InstallFfmpegAsync();
             UpdateFfmpegWarning();
             if (NativeAudioTools.FindTool("ffmpeg") is null)

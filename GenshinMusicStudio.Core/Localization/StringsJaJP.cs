@@ -162,6 +162,7 @@ internal static class StringsJaJP
         ["local.ffmpegMissingTitle"] = "ffmpeg がありません",
         ["local.ffmpegMissingMsg"] = "ローカル音声・動画のデコードには ffmpeg が必要です。",
         ["local.ffmpegInstallMsg"] = "ffmpeg が検出されないため、ローカルの音声・動画を MIDI へデコードできません（MIDI 変換のみは影響なし）。右のボタンで自動インストールできます。",
+        ["local.confirmFfmpegInstall"] = "ffmpeg が見つかりません。ローカル音声・動画から MIDI への変換にはデコード用の ffmpeg が必要です（MIDI のみの変換は不要です）。\n\nユーザーフォルダーへ自動でダウンロード・インストールしますか（約 80～100 MB、管理者権限不要）？",
         ["local.ffmpegInstallFailed"] = "ffmpeg のインストールに失敗しました",
         ["local.ioTitle"] = "入力と出力",
         ["local.inputFile"] = "入力ファイル",

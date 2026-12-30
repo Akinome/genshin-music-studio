@@ -162,6 +162,7 @@ internal static class StringsZhCN
         ["local.ffmpegMissingTitle"] = "缺少 ffmpeg",
         ["local.ffmpegMissingMsg"] = "本地音频/视频解码需要 ffmpeg。",
         ["local.ffmpegInstallMsg"] = "未检测到 ffmpeg，本地音频/视频无法解码转 MIDI（纯 MIDI 转换不受影响）。点击右侧按钮可自动下载安装。",
+        ["local.confirmFfmpegInstall"] = "当前未检测到 ffmpeg，本地音频/视频转 MIDI 需要用它解码（纯 MIDI 转换不需要）。\n\n是否现在自动下载安装到本机用户目录（约 80–100 MB，无需管理员权限）？",
         ["local.ffmpegInstallFailed"] = "ffmpeg 安装失败",
         ["local.ioTitle"] = "输入与输出",
         ["local.inputFile"] = "输入文件",

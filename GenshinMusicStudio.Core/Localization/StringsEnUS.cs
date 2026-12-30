@@ -162,6 +162,7 @@ internal static class StringsEnUS
         ["local.ffmpegMissingTitle"] = "ffmpeg missing",
         ["local.ffmpegMissingMsg"] = "Decoding local audio/video requires ffmpeg.",
         ["local.ffmpegInstallMsg"] = "ffmpeg was not detected, so local audio/video cannot be decoded to MIDI (direct MIDI conversion is unaffected). Click the button on the right to install it automatically.",
+        ["local.confirmFfmpegInstall"] = "ffmpeg was not detected. Local audio/video to MIDI needs it for decoding (pure MIDI conversion does not).\n\nDownload and install it to your user folder now (about 80–100 MB, no admin required)?",
         ["local.ffmpegInstallFailed"] = "ffmpeg installation failed",
         ["local.ioTitle"] = "Input & Output",
         ["local.inputFile"] = "Input file",
